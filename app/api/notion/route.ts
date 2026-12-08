@@ -94,7 +94,7 @@ export async function POST(request: Request) {
   const apiKey = process.env.NOTION_API_KEY;
   const meetingsSourceId = process.env.NOTION_MEETINGS_DATA_SOURCE_ID;
   const actionsSourceId = process.env.NOTION_ACTIONS_DATA_SOURCE_ID;
-  if (!apiKey || !meetingsSourceId || !actionsSourceId) {
+  if (!apiKey || !meetingsSourceId) {
     return NextResponse.json({ error: "Notion 연동 환경변수가 설정되지 않았습니다." }, { status: 503 });
   }
 
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const [meetingSource, actionSource] = await Promise.all([getDataSource(meetingsSourceId), getDataSource(actionsSourceId)]);
+    const meetingSource = await getDataSource(meetingsSourceId);
     const meetingPage = await createPage(meetingsSourceId, pageProperties(meetingSource, meeting.title, asDate(meeting.meetingDate)), [
       heading("요약"),
       paragraph(meeting.summary),
@@ -119,18 +119,22 @@ export async function POST(request: Request) {
       paragraph(`bom9 기록 ID: ${meeting.id}`),
     ]);
 
-    await Promise.all(meeting.actionItems.map((item) => createPage(
-      actionsSourceId,
-      pageProperties(actionSource, item.task, asDate(item.dueDate)),
-      [
-        heading("담당자"),
-        paragraph(item.owner || "미정"),
-        heading("연결된 회의"),
-        paragraph(meeting.title),
-        paragraph(meetingPage.url || ""),
-        paragraph(`bom9 기록 ID: ${meeting.id}`),
-      ],
-    )));
+    if (meeting.actionItems.length) {
+      if (!actionsSourceId) throw new Error("Notion 할 일 데이터 소스가 설정되지 않았습니다.");
+      const actionSource = await getDataSource(actionsSourceId);
+      await Promise.all(meeting.actionItems.map((item) => createPage(
+        actionsSourceId,
+        pageProperties(actionSource, item.task, asDate(item.dueDate)),
+        [
+          heading("담당자"),
+          paragraph(item.owner || "미정"),
+          heading("연결된 회의"),
+          paragraph(meeting.title),
+          paragraph(meetingPage.url || ""),
+          paragraph(`bom9 기록 ID: ${meeting.id}`),
+        ],
+      )));
+    }
 
     return NextResponse.json({ meetingUrl: meetingPage.url, actionCount: meeting.actionItems.length });
   } catch (error) {
