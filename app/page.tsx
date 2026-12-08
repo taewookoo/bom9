@@ -15,6 +15,8 @@ type SavedMeeting = Minutes & {
   transcript: string;
   createdAt: string;
   meetingDate: string;
+  notionState?: "syncing" | "complete" | "failed";
+  notionUrl?: string;
 };
 
 const STORAGE_KEY = "bom9-meetings";
@@ -64,11 +66,14 @@ export default function Home() {
   const [transcript, setTranscript] = useState("");
   const [minutes, setMinutes] = useState<Minutes | null>(null);
   const [notionStatus, setNotionStatus] = useState("");
+  const [notionUrl, setNotionUrl] = useState("");
   const [meetings, setMeetings] = useState<SavedMeeting[]>(EMPTY_MEETINGS);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<number | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
+  const swipeStart = useRef<number | null>(null);
+  const [swipeOffset, setSwipeOffset] = useState(0);
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -103,6 +108,7 @@ export default function Home() {
     setMinutes(null);
     setError("");
     setNotionStatus("");
+    setNotionUrl("");
   }
 
   async function startRecording() {
@@ -121,7 +127,7 @@ export default function Home() {
       recorder.onstop = () => {
         const type = recorder.mimeType || "audio/webm";
         const name = window.prompt("녹음 파일 이름을 입력해 주세요.", meetingTitle.trim() || "meeting")?.trim() || "meeting";
-        const safeName = name.replace(/[\\/:*?"<>|]/g, "-");
+        const safeName = name.replace(/[\\/:*?\"<>|]/g, "-");
         const recorded = new File([new Blob(chunks.current, { type })], `${safeName}.${fileExtension(type)}`, { type });
         setFile(recorded);
         stream.getTracks().forEach((track) => track.stop());
@@ -144,6 +150,7 @@ export default function Home() {
     timer.current = null;
     setRecording(false);
     setPaused(false);
+    setSwipeOffset(0);
   }
 
   function togglePause() {
@@ -161,6 +168,21 @@ export default function Home() {
       startTimer();
       setPaused(false);
     }
+  }
+
+  function handleSwipeStart(clientX: number) {
+    swipeStart.current = clientX;
+  }
+
+  function handleSwipeMove(clientX: number) {
+    if (swipeStart.current === null) return;
+    setSwipeOffset(Math.max(0, Math.min(168, clientX - swipeStart.current)));
+  }
+
+  function handleSwipeEnd() {
+    if (swipeOffset > 118) togglePause();
+    swipeStart.current = null;
+    setSwipeOffset(0);
   }
 
   function selectFile(event: ChangeEvent<HTMLInputElement>) {
@@ -225,10 +247,12 @@ export default function Home() {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
       meetingDate,
+      notionState: "syncing",
     };
     persist([saved, ...meetings]);
     setBusy("syncing");
     setNotionStatus("Notion에 기록하는 중…");
+    setNotionUrl("");
     try {
       const response = await fetch("/api/notion", {
         method: "POST",
@@ -237,8 +261,13 @@ export default function Home() {
       });
       const result = (await response.json()) as { error?: string; meetingUrl?: string; actionCount?: number };
       if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
+      const updated = { ...saved, notionState: "complete" as const, notionUrl: result.meetingUrl };
+      persist([updated, ...meetings.filter((meeting) => meeting.id !== saved.id)]);
+      setNotionUrl(result.meetingUrl || "");
       setNotionStatus(`Notion 일정과 할 일 ${result.actionCount ?? 0}건에 기록했습니다.`);
     } catch (reason) {
+      const updated = { ...saved, notionState: "failed" as const };
+      persist([updated, ...meetings.filter((meeting) => meeting.id !== saved.id)]);
       setNotionStatus(reason instanceof Error ? `Notion 기록 실패: ${reason.message}` : "Notion 기록에 실패했습니다.");
     } finally {
       setBusy(null);
@@ -251,6 +280,16 @@ export default function Home() {
     const link = document.createElement("a");
     link.href = url;
     link.download = `${meeting.title.replace(/[\\/:*?"<>|]/g, "-") || "meeting"}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function downloadAudio() {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -273,15 +312,30 @@ export default function Home() {
           <input type="date" value={meetingDate} onChange={(event) => setMeetingDate(event.target.value)} />
         </label>
 
-        <div className="recording-actions">
-          <button className={recording ? "record active" : "record"} onClick={recording ? stopRecording : startRecording} type="button">
-            <span className="record-dot" aria-hidden="true" />
-            {recording ? `녹음 완료 ${formatDuration(elapsed)}` : "회의 녹음 시작"}
-          </button>
-          {recording && <button className="secondary" type="button" onClick={togglePause}>{paused ? "녹음 다시 시작" : "녹음 일시 중지"}</button>}
-          <span className="or">또는</span>
-          <input ref={input} className="visually-hidden" type="file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg" onChange={selectFile} />
-          <button className="secondary" type="button" onClick={() => input.current?.click()}>음성 파일 업로드</button>
+        <div className="recording-console">
+          {!recording ? <button className="record-orb" onClick={startRecording} type="button" aria-label="회의 녹음 시작">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="12" rx="4" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" /></svg>
+            <strong>녹음 시작</strong><span>마이크를 눌러 회의를 기록하세요</span>
+          </button> : <>
+            <div className="recording-live"><span className="live-dot" /> <strong>{paused ? "일시정지됨" : "녹음 중"}</strong><time>{formatDuration(elapsed)}</time></div>
+            <div
+              className="swipe-pause"
+              role="slider"
+              aria-label={paused ? "밀어서 녹음 다시 시작" : "밀어서 녹음 일시정지"}
+              aria-valuemin={0}
+              aria-valuemax={168}
+              aria-valuenow={Math.round(swipeOffset)}
+              onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); handleSwipeStart(event.clientX); }}
+              onPointerMove={(event) => handleSwipeMove(event.clientX)}
+              onPointerUp={handleSwipeEnd}
+              onPointerCancel={handleSwipeEnd}
+            >
+              <span className="swipe-label">{paused ? "오른쪽으로 밀어 녹음 다시 시작" : "오른쪽으로 밀어 일시정지"}</span>
+              <span className="swipe-handle" style={{ transform: `translateX(${swipeOffset}px)` }}>{paused ? "▶" : "Ⅱ"}</span>
+            </div>
+            <button className="finish-recording" onClick={stopRecording} type="button"><span /> 최종 종료</button>
+          </>}
+          <div className="upload-row"><span>또는</span><input ref={input} className="visually-hidden" type="file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg" onChange={selectFile} /><button className="secondary" type="button" onClick={() => input.current?.click()}>음성 파일 업로드</button></div>
         </div>
         {file && <div className="file-name">선택한 파일: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB <button className="text-button" type="button" onClick={downloadAudio}>녹음 파일 내려받기</button></div>}
         <p className="privacy">음성은 전사를 위해서만 처리되며 이 브라우저에 저장되지 않습니다.</p>
@@ -307,7 +361,7 @@ export default function Home() {
           <h3>할 일</h3>
           <ul>{minutes.actionItems.length ? minutes.actionItems.map((item, index) => <li key={index}><strong>{item.task}</strong>{item.owner && <span> · {item.owner}</span>}{item.dueDate && <span> · {item.dueDate}</span>}</li>) : <li>기록된 할 일이 없습니다.</li>}</ul>
           <button className="primary" type="button" onClick={saveMeeting} disabled={busy !== null}>{busy === "syncing" ? "Notion에 기록 중…" : "저장하고 Notion에 기록"}</button>
-          {notionStatus && <p className={notionStatus.startsWith("Notion 기록 실패") ? "error" : "notion-status"} role="status">{notionStatus}</p>}
+          {notionStatus && <p className={notionStatus.startsWith("Notion 기록 실패") ? "error" : "notion-status"} role="status">{notionStatus} {notionUrl && <a href={notionUrl} target="_blank" rel="noreferrer">Notion에서 열기 ↗</a>}</p>}
         </div>}
       </section>}
 
@@ -315,7 +369,11 @@ export default function Home() {
         <div className="section-heading"><p className="eyebrow">ARCHIVE</p><h2>저장한 회의록</h2></div>
         {meetings.map((meeting) => <article className="meeting-card" key={meeting.id}>
           <div><h3>{meeting.title}</h3><p>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" }).format(new Date(meeting.createdAt))}</p></div>
-          <button className="text-button" type="button" onClick={() => downloadMarkdown(meeting)}>Markdown 내려받기</button>
+          <div className="meeting-actions">
+            <span className={`notion-badge ${meeting.notionState || "none"}`}>{meeting.notionState === "complete" ? "Notion 기록 완료" : meeting.notionState === "failed" ? "Notion 기록 실패" : meeting.notionState === "syncing" ? "Notion 기록 중" : "Notion 미연동"}</span>
+            {meeting.notionUrl && <a className="text-button" href={meeting.notionUrl} target="_blank" rel="noreferrer">Notion 열기 ↗</a>}
+            <button className="text-button" type="button" onClick={() => downloadMarkdown(meeting)}>회의록 내려받기</button>
+          </div>
         </article>)}
       </section>}
     </main>
