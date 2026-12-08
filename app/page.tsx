@@ -15,6 +15,7 @@ type SavedMeeting = Minutes & {
   transcript: string;
   createdAt: string;
   meetingDate: string;
+  meetingTime?: string;
   audioSize?: number;
   notionState?: "syncing" | "complete" | "failed";
   notionUrl?: string;
@@ -84,6 +85,31 @@ function formatMeetingDateTime(value: string) {
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
+function koreaDateParts(value = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(value);
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || "";
+  return { date: `${get("year")}-${get("month")}-${get("day")}`, time: `${get("hour")}:${get("minute")}` };
+}
+
+function suggestedMeetingTitle(meetingDate: string, meetings: SavedMeeting[]) {
+  const [, month = "", day = ""] = meetingDate.split("-");
+  const sequence = meetings.filter((meeting) => meeting.meetingDate === meetingDate).length + 1;
+  return `${month}/${day}일 ${sequence}번 회의`;
+}
+
+function meetingDateTime(meetingDate: string, meetingTime: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(meetingDate) || !/^\d{2}:\d{2}$/.test(meetingTime)) return new Date().toISOString();
+  return new Date(`${meetingDate}T${meetingTime}:00+09:00`).toISOString();
+}
+
 function toMarkdown(meeting: SavedMeeting) {
   return `# ${meeting.title}\n\n회의일: ${meeting.meetingDate || "미정"}\n\n${meeting.summary}\n\n## 원문\n${meeting.transcript}\n`;
 }
@@ -91,6 +117,7 @@ function toMarkdown(meeting: SavedMeeting) {
 export default function Home() {
   const [meetingTitle, setMeetingTitle] = useState("");
   const [meetingDate, setMeetingDate] = useState("");
+  const [meetingTime, setMeetingTime] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -108,6 +135,7 @@ export default function Home() {
   const shouldSave = useRef(false);
   const saveStarted = useRef(false);
   const finalTranscript = useRef("");
+  const titleWasEdited = useRef(false);
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -115,7 +143,14 @@ export default function Home() {
 
   useEffect(() => {
     function refreshMeetings() {
-      setMeetings(getStoredMeetings());
+      const stored = getStoredMeetings();
+      setMeetings(stored);
+      if (!meetingDate) {
+        const now = koreaDateParts();
+        setMeetingDate(now.date);
+        setMeetingTime(now.time);
+        setMeetingTitle(suggestedMeetingTitle(now.date, stored));
+      }
     }
     refreshMeetings();
     window.addEventListener("storage", refreshMeetings);
@@ -124,7 +159,7 @@ export default function Home() {
       window.removeEventListener("storage", refreshMeetings);
       window.removeEventListener("bom9-storage", refreshMeetings);
     };
-  }, []);
+  }, [meetingDate]);
 
   function persist(next: SavedMeeting[]) {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -156,7 +191,8 @@ export default function Home() {
       return;
     }
 
-    const title = meetingTitle.trim() || `회의 ${new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" }).format(new Date())}`;
+    const storedMeetings = getStoredMeetings();
+    const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, storedMeetings);
     setMeetingTitle(title);
     const minutes: Minutes = {
       title,
@@ -169,8 +205,9 @@ export default function Home() {
       ...minutes,
       transcript: normalized,
       id: crypto.randomUUID(),
-      createdAt: new Date().toISOString(),
+      createdAt: meetingDateTime(meetingDate, meetingTime),
       meetingDate,
+      meetingTime,
       audioSize: recorded.size,
       notionState: "syncing",
     };
@@ -189,6 +226,12 @@ export default function Home() {
       persist([updated, ...getStoredMeetings().filter((meeting) => meeting.id !== updated.id)]);
       setNotionUrl(result.meetingUrl || "");
       setNotionStatus("Notion 회의록 등록이 완료되었습니다.");
+      const now = koreaDateParts();
+      const nextMeetings = getStoredMeetings();
+      titleWasEdited.current = false;
+      setMeetingDate(now.date);
+      setMeetingTime(now.time);
+      setMeetingTitle(suggestedMeetingTitle(now.date, nextMeetings));
     } catch (reason) {
       const updated = { ...saved, notionState: "failed" as const };
       persist([updated, ...getStoredMeetings().filter((meeting) => meeting.id !== updated.id)]);
@@ -355,12 +398,18 @@ export default function Home() {
             </div>
             <label className="field">
               <span>회의 제목</span>
-              <input value={meetingTitle} onChange={(event) => setMeetingTitle(event.target.value)} placeholder="예: 12월 제품 주간 회의" />
+              <input value={meetingTitle} onChange={(event) => { titleWasEdited.current = Boolean(event.target.value.trim()); setMeetingTitle(event.target.value); }} placeholder="12/08일 1번 회의" />
             </label>
-            <label className="field date-field">
-              <span>회의 날짜</span>
-              <input type="date" value={meetingDate} onChange={(event) => setMeetingDate(event.target.value)} />
-            </label>
+            <div className="date-time-fields">
+              <label className="field date-field">
+                <span>회의 날짜</span>
+                <input type="date" value={meetingDate} onChange={(event) => { const nextDate = event.target.value; setMeetingDate(nextDate); if (!titleWasEdited.current) setMeetingTitle(suggestedMeetingTitle(nextDate, meetings)); }} />
+              </label>
+              <label className="field time-field">
+                <span>회의 시간</span>
+                <input type="time" value={meetingTime} onChange={(event) => setMeetingTime(event.target.value)} />
+              </label>
+            </div>
             <div className="recording-console">
               {!recording ? <button className="record-orb" onClick={startRecording} type="button" aria-label="회의 녹음 시작">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="12" rx="4" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" /></svg>
