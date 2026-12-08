@@ -13,12 +13,13 @@ export async function POST(request: Request) {
   const audio = form.get("audio");
   if (!(audio instanceof File)) return NextResponse.json({ error: "음성 파일을 찾을 수 없습니다." }, { status: 400 });
   if (audio.size === 0 || audio.size > MAX_UPLOAD_BYTES) return NextResponse.json({ error: "음성 파일은 25MB 이하만 업로드할 수 있습니다." }, { status: 400 });
-  if (audio.type && !ACCEPTED_TYPES.has(audio.type)) return NextResponse.json({ error: "지원하지 않는 음성 형식입니다." }, { status: 400 });
+  const audioType = audio.type.split(";", 1)[0].toLowerCase();
+  if (audioType && !ACCEPTED_TYPES.has(audioType)) return NextResponse.json({ error: "지원하지 않는 음성 형식입니다." }, { status: 400 });
 
   const payload = new FormData();
   payload.append("file", audio, audio.name || "meeting.webm");
   payload.append("model", "gpt-transcribe");
-  payload.append("languages[]", "ko");
+  payload.append("language", "ko");
 
   const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST",
