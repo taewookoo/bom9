@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 
 type Minutes = {
   title: string;
@@ -20,15 +20,6 @@ type SavedMeeting = Minutes & {
 const STORAGE_KEY = "bom9-meetings";
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const EMPTY_MEETINGS: SavedMeeting[] = [];
-
-function subscribeToMeetings(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener("bom9-storage", callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener("bom9-storage", callback);
-  };
-}
 
 function getStoredMeetings() {
   try {
@@ -66,13 +57,14 @@ export default function Home() {
   const [meetingDate, setMeetingDate] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [recording, setRecording] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [busy, setBusy] = useState<"transcribing" | "summarizing" | "syncing" | null>(null);
   const [error, setError] = useState("");
   const [transcript, setTranscript] = useState("");
   const [minutes, setMinutes] = useState<Minutes | null>(null);
   const [notionStatus, setNotionStatus] = useState("");
-  const meetings = useSyncExternalStore(subscribeToMeetings, getStoredMeetings, () => EMPTY_MEETINGS);
+  const [meetings, setMeetings] = useState<SavedMeeting[]>(EMPTY_MEETINGS);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<number | null>(null);
@@ -82,9 +74,28 @@ export default function Home() {
     if (timer.current !== null) window.clearInterval(timer.current);
   }, []);
 
+  useEffect(() => {
+    function refreshMeetings() {
+      setMeetings(getStoredMeetings());
+    }
+    refreshMeetings();
+    window.addEventListener("storage", refreshMeetings);
+    window.addEventListener("bom9-storage", refreshMeetings);
+    return () => {
+      window.removeEventListener("storage", refreshMeetings);
+      window.removeEventListener("bom9-storage", refreshMeetings);
+    };
+  }, []);
+
   function persist(next: SavedMeeting[]) {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    setMeetings(next);
     window.dispatchEvent(new Event("bom9-storage"));
+  }
+
+  function startTimer() {
+    if (timer.current !== null) window.clearInterval(timer.current);
+    timer.current = window.setInterval(() => setElapsed((current) => current + 1), 1000);
   }
 
   function resetResult() {
@@ -109,7 +120,9 @@ export default function Home() {
       };
       recorder.onstop = () => {
         const type = recorder.mimeType || "audio/webm";
-        const recorded = new File([new Blob(chunks.current, { type })], `meeting.${fileExtension(type)}`, { type });
+        const name = window.prompt("녹음 파일 이름을 입력해 주세요.", meetingTitle.trim() || "meeting")?.trim() || "meeting";
+        const safeName = name.replace(/[\\/:*?"<>|]/g, "-");
+        const recorded = new File([new Blob(chunks.current, { type })], `${safeName}.${fileExtension(type)}`, { type });
         setFile(recorded);
         stream.getTracks().forEach((track) => track.stop());
       };
@@ -117,7 +130,8 @@ export default function Home() {
       mediaRecorder.current = recorder;
       setElapsed(0);
       setRecording(true);
-      timer.current = window.setInterval(() => setElapsed((current) => current + 1), 1000);
+      setPaused(false);
+      startTimer();
     } catch {
       setError("마이크 권한을 허용한 뒤 다시 시도해 주세요.");
     }
@@ -129,6 +143,24 @@ export default function Home() {
     if (timer.current !== null) window.clearInterval(timer.current);
     timer.current = null;
     setRecording(false);
+    setPaused(false);
+  }
+
+  function togglePause() {
+    const recorder = mediaRecorder.current;
+    if (!recorder) return;
+    if (recorder.state === "recording") {
+      recorder.pause();
+      if (timer.current !== null) window.clearInterval(timer.current);
+      timer.current = null;
+      setPaused(true);
+      return;
+    }
+    if (recorder.state === "paused") {
+      recorder.resume();
+      startTimer();
+      setPaused(false);
+    }
   }
 
   function selectFile(event: ChangeEvent<HTMLInputElement>) {
@@ -244,8 +276,9 @@ export default function Home() {
         <div className="recording-actions">
           <button className={recording ? "record active" : "record"} onClick={recording ? stopRecording : startRecording} type="button">
             <span className="record-dot" aria-hidden="true" />
-            {recording ? `녹음 중지 ${formatDuration(elapsed)}` : "회의 녹음 시작"}
+            {recording ? `녹음 완료 ${formatDuration(elapsed)}` : "회의 녹음 시작"}
           </button>
+          {recording && <button className="secondary" type="button" onClick={togglePause}>{paused ? "녹음 다시 시작" : "녹음 일시 중지"}</button>}
           <span className="or">또는</span>
           <input ref={input} className="visually-hidden" type="file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg" onChange={selectFile} />
           <button className="secondary" type="button" onClick={() => input.current?.click()}>음성 파일 업로드</button>
