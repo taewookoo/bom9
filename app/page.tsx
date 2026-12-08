@@ -15,6 +15,7 @@ type SavedMeeting = Minutes & {
   transcript: string;
   createdAt: string;
   meetingDate: string;
+  audioSize?: number;
   notionState?: "syncing" | "complete" | "failed";
   notionUrl?: string;
 };
@@ -22,6 +23,7 @@ type SavedMeeting = Minutes & {
 const STORAGE_KEY = "bom9-meetings";
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const EMPTY_MEETINGS: SavedMeeting[] = [];
+const WAVE_BARS = [18, 31, 48, 64, 42, 74, 92, 58, 36, 71, 96, 62, 38, 78, 51, 29, 16];
 
 function getStoredMeetings() {
   try {
@@ -42,6 +44,15 @@ function fileExtension(type: string) {
   if (type.includes("ogg")) return "ogg";
   if (type.includes("wav")) return "wav";
   return "webm";
+}
+
+function formatFileSize(size?: number) {
+  if (!size) return "용량 정보 없음";
+  return size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
+}
+
+function formatMeetingDateTime(value: string) {
+  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
 function toMarkdown(meeting: SavedMeeting) {
@@ -72,8 +83,6 @@ export default function Home() {
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<number | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
-  const swipeStart = useRef<number | null>(null);
-  const [swipeOffset, setSwipeOffset] = useState(0);
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -150,7 +159,6 @@ export default function Home() {
     timer.current = null;
     setRecording(false);
     setPaused(false);
-    setSwipeOffset(0);
   }
 
   function togglePause() {
@@ -168,21 +176,6 @@ export default function Home() {
       startTimer();
       setPaused(false);
     }
-  }
-
-  function handleSwipeStart(clientX: number) {
-    swipeStart.current = clientX;
-  }
-
-  function handleSwipeMove(clientX: number) {
-    if (swipeStart.current === null) return;
-    setSwipeOffset(Math.max(0, Math.min(168, clientX - swipeStart.current)));
-  }
-
-  function handleSwipeEnd() {
-    if (swipeOffset > 118) togglePause();
-    swipeStart.current = null;
-    setSwipeOffset(0);
   }
 
   function selectFile(event: ChangeEvent<HTMLInputElement>) {
@@ -247,6 +240,7 @@ export default function Home() {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
       meetingDate,
+      audioSize: file?.size,
       notionState: "syncing",
     };
     persist([saved, ...meetings]);
@@ -297,12 +291,14 @@ export default function Home() {
   return (
     <main>
       <header className="hero">
-        <p className="eyebrow">bom9</p>
-        <h1>말한 것을,<br />바로 실행할 일로.</h1>
-        <p className="intro">회의를 녹음하거나 파일을 올리면 원문과 핵심 회의록을 만들어 드립니다.</p>
+        <p className="eyebrow">BOM9 / RECORDS</p>
+        <h1>기록하라 구심점</h1>
       </header>
 
+      <div className="studio-layout">
+      <div className="studio-main">
       <section className="recorder" aria-label="회의 녹음과 전사">
+        <div className="recorder-heading"><div><p className="eyebrow">VOICE RECORDER</p><h2>회의를 녹음하세요</h2></div><span className={recording ? "device-state live" : "device-state"}>{recording ? "REC" : "MIC READY"}</span></div>
         <label className="field">
           <span>회의 제목</span>
           <input value={meetingTitle} onChange={(event) => setMeetingTitle(event.target.value)} placeholder="예: 12월 제품 주간 회의" />
@@ -317,23 +313,12 @@ export default function Home() {
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="12" rx="4" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" /></svg>
             <strong>녹음 시작</strong><span>마이크를 눌러 회의를 기록하세요</span>
           </button> : <>
-            <div className="recording-live"><span className="live-dot" /> <strong>{paused ? "일시정지됨" : "녹음 중"}</strong><time>{formatDuration(elapsed)}</time></div>
-            <div
-              className="swipe-pause"
-              role="slider"
-              aria-label={paused ? "밀어서 녹음 다시 시작" : "밀어서 녹음 일시정지"}
-              aria-valuemin={0}
-              aria-valuemax={168}
-              aria-valuenow={Math.round(swipeOffset)}
-              onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); handleSwipeStart(event.clientX); }}
-              onPointerMove={(event) => handleSwipeMove(event.clientX)}
-              onPointerUp={handleSwipeEnd}
-              onPointerCancel={handleSwipeEnd}
-            >
-              <span className="swipe-label">{paused ? "오른쪽으로 밀어 녹음 다시 시작" : "오른쪽으로 밀어 일시정지"}</span>
-              <span className="swipe-handle" style={{ transform: `translateX(${swipeOffset}px)` }}>{paused ? "▶" : "Ⅱ"}</span>
+            <div className={`recorder-deck${paused ? " is-paused" : " is-recording"}`} aria-hidden="true">
+              <p>{paused ? "PAUSED" : `RECORDING · ${formatDuration(elapsed)}`}</p>
+              <div className="audio-wave">{WAVE_BARS.map((height, index) => <i key={index} style={{ height: `${height}%`, animationDelay: `${index * -0.09}s` }} />)}</div>
             </div>
-            <button className="finish-recording" onClick={stopRecording} type="button"><span /> 최종 종료</button>
+            <div className="recording-live"><span className="live-dot" /> <strong>{paused ? "일시 중단됨" : "녹음 중"}</strong></div>
+            <div className="recording-controls"><button className="pause-recording" onClick={togglePause} type="button">{paused ? "녹음 다시 시작" : "일시 중단"}</button><button className="finish-recording" onClick={stopRecording} type="button"><span /> 녹음 완료</button></div>
           </>}
           <div className="upload-row"><span>또는</span><input ref={input} className="visually-hidden" type="file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg" onChange={selectFile} /><button className="secondary" type="button" onClick={() => input.current?.click()}>음성 파일 업로드</button></div>
         </div>
@@ -364,18 +349,20 @@ export default function Home() {
           {notionStatus && <p className={notionStatus.startsWith("Notion 기록 실패") ? "error" : "notion-status"} role="status">{notionStatus} {notionUrl && <a href={notionUrl} target="_blank" rel="noreferrer">Notion에서 열기 ↗</a>}</p>}
         </div>}
       </section>}
+      </div>
 
-      {meetings.length > 0 && <section className="archive">
-        <div className="section-heading"><p className="eyebrow">ARCHIVE</p><h2>저장한 회의록</h2></div>
-        {meetings.map((meeting) => <article className="meeting-card" key={meeting.id}>
-          <div><h3>{meeting.title}</h3><p>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" }).format(new Date(meeting.createdAt))}</p></div>
-          <div className="meeting-actions">
-            <span className={`notion-badge ${meeting.notionState || "none"}`}>{meeting.notionState === "complete" ? "Notion 기록 완료" : meeting.notionState === "failed" ? "Notion 기록 실패" : meeting.notionState === "syncing" ? "Notion 기록 중" : "Notion 미연동"}</span>
-            {meeting.notionUrl && <a className="text-button" href={meeting.notionUrl} target="_blank" rel="noreferrer">Notion 열기 ↗</a>}
-            <button className="text-button" type="button" onClick={() => downloadMarkdown(meeting)}>회의록 내려받기</button>
-          </div>
-        </article>)}
-      </section>}
+      <aside className="history-sidebar" aria-label="회의 기록 이력">
+        <div className="history-heading"><div><p className="eyebrow">HISTORY</p><h2>회의 기록</h2></div><span>{meetings.length}</span></div>
+        <p className="history-description">저장한 회의록과 Notion 등록 상태를 확인하세요.</p>
+        <div className="history-list">
+          {meetings.length === 0 ? <div className="history-empty"><span>⌁</span><p>아직 저장한 회의가 없습니다.</p></div> : meetings.map((meeting) => <article className="history-item" key={meeting.id}>
+            <div className="history-item-top"><div><h3>{meeting.title}</h3><p>{formatMeetingDateTime(meeting.createdAt)}</p></div><span className={`notion-badge ${meeting.notionState || "none"}`}>{meeting.notionState === "complete" ? "업로드 완료" : meeting.notionState === "failed" ? "업로드 실패" : meeting.notionState === "syncing" ? "업로드 중" : "미연동"}</span></div>
+            <div className="history-meta"><span>{formatFileSize(meeting.audioSize)}</span><span>회의록 {meeting.notionState === "complete" ? "등록됨" : "준비 중"}</span></div>
+            <div className="history-actions">{meeting.notionUrl ? <a className="text-button" href={meeting.notionUrl} target="_blank" rel="noreferrer">회의록 보기 ↗</a> : <span>회의록 링크 없음</span>}<button className="text-button" type="button" onClick={() => downloadMarkdown(meeting)}>기록 다운로드</button></div>
+          </article>)}
+        </div>
+      </aside>
+      </div>
     </main>
   );
 }
