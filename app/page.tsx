@@ -120,6 +120,77 @@ export default function Home() {
     setNotionUrl("");
   }
 
+  async function processRecordedFile(recorded: File) {
+    if (recorded.size > MAX_UPLOAD_BYTES) {
+      setFile(recorded);
+      setError("자동 기록은 25MB 이하의 녹음 파일에서 사용할 수 있습니다.");
+      return;
+    }
+
+    const title = meetingTitle.trim() || `회의 ${new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" }).format(new Date())}`;
+    setMeetingTitle(title);
+    setFile(recorded);
+    setError("");
+    setNotionUrl("");
+    let saved: SavedMeeting | null = null;
+    try {
+      setBusy("transcribing");
+      setNotionStatus("원문을 만드는 중…");
+      const audio = new FormData();
+      audio.append("audio", recorded);
+      const transcriptResponse = await fetch("/api/transcribe", { method: "POST", body: audio });
+      const transcriptResult = (await transcriptResponse.json()) as { text?: string; error?: string };
+      if (!transcriptResponse.ok || !transcriptResult.text) throw new Error(transcriptResult.error || "전사에 실패했습니다.");
+      setTranscript(transcriptResult.text);
+
+      setBusy("summarizing");
+      setNotionStatus("회의록을 정리하는 중…");
+      const summaryResponse = await fetch("/api/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transcript: transcriptResult.text, title }),
+      });
+      const summary = (await summaryResponse.json()) as Minutes & { error?: string };
+      if (!summaryResponse.ok) throw new Error(summary.error || "회의록 생성에 실패했습니다.");
+      setMinutes(summary);
+
+      saved = {
+        ...summary,
+        title: title || summary.title || "제목 없는 회의",
+        transcript: transcriptResult.text,
+        id: crypto.randomUUID(),
+        createdAt: new Date().toISOString(),
+        meetingDate,
+        audioSize: recorded.size,
+        notionState: "syncing",
+      };
+      persist([saved, ...getStoredMeetings()]);
+
+      setBusy("syncing");
+      setNotionStatus("Notion에 기록하는 중…");
+      const notionResponse = await fetch("/api/notion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(saved),
+      });
+      const notionResult = (await notionResponse.json()) as { error?: string; meetingUrl?: string; actionCount?: number };
+      if (!notionResponse.ok) throw new Error(notionResult.error || "Notion 기록에 실패했습니다.");
+      const updated = { ...saved, notionState: "complete" as const, notionUrl: notionResult.meetingUrl };
+      persist([updated, ...getStoredMeetings().filter((meeting) => meeting.id !== updated.id)]);
+      setNotionUrl(notionResult.meetingUrl || "");
+      setNotionStatus(`Notion 일정과 할 일 ${notionResult.actionCount ?? 0}건에 기록했습니다.`);
+    } catch (reason) {
+      if (saved) {
+        const updated = { ...saved, notionState: "failed" as const };
+        persist([updated, ...getStoredMeetings().filter((meeting) => meeting.id !== saved?.id)]);
+      }
+      setError(reason instanceof Error ? reason.message : "자동 회의록 처리에 실패했습니다.");
+      setNotionStatus("");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function startRecording() {
     resetResult();
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
@@ -135,10 +206,10 @@ export default function Home() {
       };
       recorder.onstop = () => {
         const type = recorder.mimeType || "audio/webm";
-        const name = window.prompt("녹음 파일 이름을 입력해 주세요.", meetingTitle.trim() || "meeting")?.trim() || "meeting";
+        const name = meetingTitle.trim() || "meeting";
         const safeName = name.replace(/[\\/:*?\"<>|]/g, "-");
         const recorded = new File([new Blob(chunks.current, { type })], `${safeName}.${fileExtension(type)}`, { type });
-        setFile(recorded);
+        void processRecordedFile(recorded);
         stream.getTracks().forEach((track) => track.stop());
       };
       recorder.start();
@@ -325,6 +396,7 @@ export default function Home() {
         {file && <div className="file-name">선택한 파일: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB <button className="text-button" type="button" onClick={downloadAudio}>녹음 파일 내려받기</button></div>}
         <p className="privacy">음성은 전사를 위해서만 처리되며 이 브라우저에 저장되지 않습니다.</p>
         {error && <p className="error" role="alert">{error}</p>}
+        {busy && !minutes && <p className="notion-status" role="status">{busy === "transcribing" ? "원문을 만드는 중…" : busy === "summarizing" ? "회의록을 정리하는 중…" : "Notion에 기록하는 중…"}</p>}
         <button className="primary" onClick={transcribe} type="button" disabled={!file || busy !== null}>
           {busy === "transcribing" ? "전사하는 중…" : "원문 만들기"}
         </button>
