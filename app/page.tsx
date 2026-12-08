@@ -283,7 +283,7 @@ export default function Home() {
           <input ref={input} className="visually-hidden" type="file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg" onChange={selectFile} />
           <button className="secondary" type="button" onClick={() => input.current?.click()}>음성 파일 업로드</button>
         </div>
-        {file && <p className="file-name">선택한 파일: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB</p>}
+        {file && <div className="file-name">선택한 파일: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB <button className="text-button" type="button" onClick={downloadAudio}>녹음 파일 내려받기</button></div>}
         <p className="privacy">음성은 전사를 위해서만 처리되며 이 브라우저에 저장되지 않습니다.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" onClick={transcribe} type="button" disabled={!file || busy !== null}>
