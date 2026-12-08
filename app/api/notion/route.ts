@@ -7,6 +7,7 @@ type MeetingPayload = {
   id: string;
   title: string;
   meetingDate: string;
+  meetingTime?: string;
   summary: string;
   decisions: string[];
   actionItems: ActionItem[];
@@ -20,6 +21,11 @@ const NOTION_VERSION = "2026-12-01";
 
 function asDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+}
+
+function meetingDateTime(date: string, time?: string) {
+  if (!/^\d{2}:\d{2}$/.test(time || "")) return asDate(date);
+  return `${asDate(date)}T${time}:00+09:00`;
 }
 
 function trim(value: string, max = 1900) {
@@ -105,7 +111,7 @@ export async function POST(request: Request) {
 
   try {
     const meetingSource = await getDataSource(meetingsSourceId);
-    const meetingPage = await createPage(meetingsSourceId, pageProperties(meetingSource, meeting.title, asDate(meeting.meetingDate)), [
+    const meetingPage = await createPage(meetingsSourceId, pageProperties(meetingSource, meeting.title, meetingDateTime(meeting.meetingDate, meeting.meetingTime)), [
       heading("요약"),
       paragraph(meeting.summary),
       heading("결정 사항"),
