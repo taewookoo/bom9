@@ -14,6 +14,7 @@ type SavedMeeting = Minutes & {
   id: string;
   transcript: string;
   createdAt: string;
+  meetingDate: string;
 };
 
 const STORAGE_KEY = "bom9-meetings";
@@ -57,18 +58,20 @@ function toMarkdown(meeting: SavedMeeting) {
   const decisions = meeting.decisions.length ? meeting.decisions.map((item) => `- ${item}`).join("\n") : "- 없음";
   const points = meeting.discussionPoints.length ? meeting.discussionPoints.map((item) => `- ${item}`).join("\n") : "- 없음";
 
-  return `# ${meeting.title}\n\n${meeting.summary}\n\n## 결정 사항\n${decisions}\n\n## 할 일\n${actions}\n\n## 주요 논의\n${points}\n\n## 원문\n${meeting.transcript}\n`;
+  return `# ${meeting.title}\n\n회의일: ${meeting.meetingDate || "미정"}\n\n${meeting.summary}\n\n## 결정 사항\n${decisions}\n\n## 할 일\n${actions}\n\n## 주요 논의\n${points}\n\n## 원문\n${meeting.transcript}\n`;
 }
 
 export default function Home() {
   const [meetingTitle, setMeetingTitle] = useState("");
+  const [meetingDate, setMeetingDate] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [busy, setBusy] = useState<"transcribing" | "summarizing" | null>(null);
+  const [busy, setBusy] = useState<"transcribing" | "summarizing" | "syncing" | null>(null);
   const [error, setError] = useState("");
   const [transcript, setTranscript] = useState("");
   const [minutes, setMinutes] = useState<Minutes | null>(null);
+  const [notionStatus, setNotionStatus] = useState("");
   const meetings = useSyncExternalStore(subscribeToMeetings, getStoredMeetings, () => EMPTY_MEETINGS);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -88,6 +91,7 @@ export default function Home() {
     setTranscript("");
     setMinutes(null);
     setError("");
+    setNotionStatus("");
   }
 
   async function startRecording() {
@@ -180,7 +184,7 @@ export default function Home() {
     }
   }
 
-  function saveMeeting() {
+  async function saveMeeting() {
     if (!minutes) return;
     const saved: SavedMeeting = {
       ...minutes,
@@ -188,8 +192,25 @@ export default function Home() {
       transcript,
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
+      meetingDate,
     };
     persist([saved, ...meetings]);
+    setBusy("syncing");
+    setNotionStatus("Notion에 기록하는 중…");
+    try {
+      const response = await fetch("/api/notion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(saved),
+      });
+      const result = (await response.json()) as { error?: string; meetingUrl?: string; actionCount?: number };
+      if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
+      setNotionStatus(`Notion 일정과 할 일 ${result.actionCount ?? 0}건에 기록했습니다.`);
+    } catch (reason) {
+      setNotionStatus(reason instanceof Error ? `Notion 기록 실패: ${reason.message}` : "Notion 기록에 실패했습니다.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   function downloadMarkdown(meeting: SavedMeeting) {
@@ -214,6 +235,10 @@ export default function Home() {
         <label className="field">
           <span>회의 제목</span>
           <input value={meetingTitle} onChange={(event) => setMeetingTitle(event.target.value)} placeholder="예: 12월 제품 주간 회의" />
+        </label>
+        <label className="field date-field">
+          <span>회의 날짜</span>
+          <input type="date" value={meetingDate} onChange={(event) => setMeetingDate(event.target.value)} />
         </label>
 
         <div className="recording-actions">
@@ -248,7 +273,8 @@ export default function Home() {
           <ul>{minutes.decisions.length ? minutes.decisions.map((item, index) => <li key={index}>{item}</li>) : <li>기록된 결정 사항이 없습니다.</li>}</ul>
           <h3>할 일</h3>
           <ul>{minutes.actionItems.length ? minutes.actionItems.map((item, index) => <li key={index}><strong>{item.task}</strong>{item.owner && <span> · {item.owner}</span>}{item.dueDate && <span> · {item.dueDate}</span>}</li>) : <li>기록된 할 일이 없습니다.</li>}</ul>
-          <button className="primary" type="button" onClick={saveMeeting}>이 회의록 저장</button>
+          <button className="primary" type="button" onClick={saveMeeting} disabled={busy !== null}>{busy === "syncing" ? "Notion에 기록 중…" : "저장하고 Notion에 기록"}</button>
+          {notionStatus && <p className={notionStatus.startsWith("Notion 기록 실패") ? "error" : "notion-status"} role="status">{notionStatus}</p>}
         </div>}
       </section>}
 
