@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: process.env.OPENAI_SUMMARY_MODEL || "gpt-4.1-mini",
-      instructions: "You create faithful Korean meeting minutes. Do not invent decisions, owners, dates, or facts. Use an empty string when an owner or due date is not stated. Keep the summary concise. Return Korean unless the source strongly requires another language.",
+      instructions: "You create faithful Korean meeting minutes. Do not invent decisions, owners, dates, or facts. Use an empty string when an owner or due date is not stated. For a stated due date, use YYYY-MM-DD only when the exact calendar date is clear; otherwise use an empty string. Keep the summary concise. Return Korean unless the source strongly requires another language.",
       input: `Meeting title: ${title || "not provided"}\n\nTranscript:\n${transcript}`,
       text: { format: { type: "json_schema", name: "meeting_minutes", strict: true, schema } },
     }),
