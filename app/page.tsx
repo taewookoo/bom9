@@ -525,18 +525,15 @@ export default function Home() {
                 <div className="recording-controls"><button className="pause-recording" onClick={togglePause} type="button">{paused ? "녹음 다시 시작" : "일시 중단"}</button><button className="finish-recording" onClick={stopRecording} type="button"><span /> 녹음 완료</button></div>
               </>}
             </div>
-            <section className="transcript-editor" aria-label="실시간 음성 원문">
+            {!recording && file && <section className="transcript-editor" aria-label="최종 음성 원문">
               <div className="live-notes-heading">
                 <div><p className="eyebrow">LIVE TRANSCRIPT</p><h3>음성 원문 보정</h3></div>
                 <span>{recording ? "입력 중" : "녹음 대기"}</span>
               </div>
-              <textarea value={transcriptDraft} disabled={!recording} onChange={(event) => {
-                finalTranscript.current = event.target.value;
-                setTranscriptDraft(event.target.value);
-              }} placeholder="자동 인식된 원문이 이곳에 표시됩니다. 필요한 부분은 직접 수정하세요." rows={5} />
-              <p className="note-hint">{recording ? "수정한 원문이 최종 회의록과 Claude 분석에 그대로 반영됩니다." : "녹음을 시작하면 자동 인식 원문을 확인하고 수정할 수 있습니다."}</p>
-            </section>
-            <section className={`live-notes${recording ? " is-ready" : ""}`} aria-label="실시간 메모">
+              <textarea value={transcriptDraft || "음성 인식 결과를 받지 못했습니다."} readOnly aria-label="최종 음성 원문" rows={8} />
+              <p className="note-hint">녹음 종료 시점의 전체 음성 원문입니다. Notion 회의록에도 함께 저장됩니다.</p>
+            </section>}
+            {recording && <section className="live-notes is-ready" aria-label="실시간 메모">
               <div className="live-notes-heading">
                 <div><p className="eyebrow">LIVE MEMO</p><h3>실시간 메모</h3></div>
                 <time>{formatDuration(elapsed)}</time>
@@ -557,7 +554,7 @@ export default function Home() {
                   <button type="button" onClick={() => removeLiveNote(note.id)} aria-label={`${formatDuration(note.elapsed)} 메모 삭제`}>삭제</button>
                 </li>)}
               </ol>}
-            </section>
+            </section>}
             {file && <div className="file-name">최근 녹음: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB <button className="text-button" type="button" onClick={downloadAudio}>녹음 파일 내려받기</button></div>}
             <p className="privacy">Chrome 또는 Edge의 무료 실시간 음성 인식을 사용합니다. 업로드 파일 전사는 지원하지 않습니다.</p>
             {error && <p className="error" role="alert">{error}</p>}
