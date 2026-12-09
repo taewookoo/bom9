@@ -50,6 +50,28 @@ function bullets(items: string[]) {
     : [paragraph("없음")];
 }
 
+function actionItems(items: ActionItem[]) {
+  return items.length
+    ? items.map((item) => ({
+      object: "block",
+      type: "to_do",
+      to_do: {
+        rich_text: richText(`${item.task}${item.owner ? ` · 담당: ${item.owner}` : ""}${item.dueDate ? ` · 기한: ${item.dueDate}` : ""}`),
+        checked: false,
+      },
+    }))
+    : [{
+      object: "block",
+      type: "to_do",
+      to_do: { rich_text: richText("등록된 할 일이 없습니다."), checked: false },
+    }];
+}
+
+function meetingSchedule(date: string, time?: string) {
+  const formattedDate = asDate(date);
+  return formattedDate ? `${formattedDate}${time ? ` · ${time}` : ""}` : "미정";
+}
+
 function textBlocks(content: string) {
   const chunks = content.match(/.{1,1800}(?:\s|$)/gs) || [content];
   return chunks.map((chunk) => paragraph(chunk.trim())).filter((block) => block.paragraph.rich_text[0]?.text.content);
@@ -112,14 +134,20 @@ export async function POST(request: Request) {
   try {
     const meetingSource = await getDataSource(meetingsSourceId);
     const meetingPage = await createPage(meetingsSourceId, pageProperties(meetingSource, meeting.title, meetingDateTime(meeting.meetingDate, meeting.meetingTime)), [
-      heading("요약"),
+      heading("일시"),
+      paragraph(meetingSchedule(meeting.meetingDate, meeting.meetingTime)),
+      heading("1. 배경"),
       paragraph(meeting.summary),
+      heading("2. 요청 업무 및 주요 논의"),
+      ...bullets(meeting.discussionPoints),
+      heading("3. 일정"),
+      paragraph(meetingSchedule(meeting.meetingDate, meeting.meetingTime)),
       heading("결정 사항"),
       ...bullets(meeting.decisions),
-      heading("주요 논의"),
-      ...bullets(meeting.discussionPoints),
-      heading("액션 아이템"),
-      ...bullets(meeting.actionItems.map((item) => `${item.task}${item.owner ? ` · 담당: ${item.owner}` : ""}${item.dueDate ? ` · 기한: ${item.dueDate}` : ""}`)),
+      heading("Action Items"),
+      ...actionItems(meeting.actionItems),
+      heading("확인 필요"),
+      paragraph("음성 인식 결과가 불명확한 부분은 아래 회의 원문을 확인해 보완해 주세요."),
       heading("회의 원문"),
       ...textBlocks(meeting.transcript),
       paragraph(`bom9 기록 ID: ${meeting.id}`),
