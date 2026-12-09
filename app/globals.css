@@ -74,25 +74,25 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
 }
 .record-orb {
   display: grid;
-  grid-template-columns: 46px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 14px;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto auto auto;
+  justify-items: center;
   align-items: center;
   width: min(100%, 620px);
-  min-height: 116px;
-  padding: 24px 26px;
+  min-height: 138px;
+  padding: 22px 26px;
   border: 0;
   border-radius: 16px;
   background: #15233d;
   color: #fff;
   box-shadow: none;
-  text-align: left;
+  text-align: center;
   transition: background .18s ease, transform .18s ease;
 }
 .record-orb:hover { background: #203454; transform: translateY(-1px); }
-.record-orb svg { grid-row: 1 / span 2; width: 40px; stroke: currentColor; stroke-width: 1.7; fill: none; }
-.record-orb strong { display: block; font-size: 18px; letter-spacing: -.02em; }
-.record-orb span { margin-top: 5px; color: #cbd2dd; font-size: 13px; line-height: 1.4; }
+.record-orb svg { grid-row: auto; width: 40px; stroke: currentColor; stroke-width: 1.7; fill: none; }
+.record-orb strong { display: block; font-size: 22px; letter-spacing: -.02em; }
+.record-orb span { margin-top: 4px; color: #cbd2dd; font-size: 13px; line-height: 1.4; }
 .recorder-deck {
   display: grid;
   width: min(100%, 620px);
