@@ -142,6 +142,95 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
 .finish-recording { border: 0; background: var(--accent); color: #fff; }
 .finish-recording:hover { background: var(--accent-dark); }
 .finish-recording span { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 2px; background: currentColor; }
+.live-notes {
+  width: min(100%, 620px);
+  margin: 8px auto 4px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.live-notes-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.live-notes-heading .eyebrow { margin: 0 0 4px; }
+.live-notes-heading h3 { margin: 0; font-size: 17px; letter-spacing: -.03em; }
+.live-notes-heading time {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 720;
+}
+.note-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 9px;
+}
+.note-composer textarea {
+  min-height: 80px;
+  padding: 13px 14px;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.note-composer button {
+  min-height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 11px;
+  background: #15233d;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 720;
+}
+.note-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.live-note-list {
+  display: grid;
+  gap: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.live-note-list li {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.live-note-list time {
+  padding-top: 2px;
+  color: #607086;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 720;
+}
+.live-note-list p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.live-note-list button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.live-note-list button:hover { color: #b93e44; }
+
 .file-name, .privacy { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .file-name { margin: 16px 0 3px; }
 .privacy { margin: 5px 0 0; }
@@ -200,4 +289,7 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
   .recorder-deck { min-height: 128px; padding: 22px; }
   .recording-controls { width: 100%; }
   .recording-controls button { flex: 1; padding: 0 12px; }
+  .note-composer { grid-template-columns: 1fr; }
+  .note-composer button { width: 100%; }
+  .live-note-list li { grid-template-columns: 42px minmax(0, 1fr) auto; }
 }
