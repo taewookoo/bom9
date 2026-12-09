@@ -20,6 +20,7 @@ type SavedMeeting = Minutes & {
   meetingTime?: string;
   audioSize?: number;
   notes?: TimedNote[];
+  vocabulary?: string[];
   notionState?: "syncing" | "complete" | "failed";
   notionUrl?: string;
 };
@@ -38,6 +39,8 @@ type BrowserRecognition = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives?: number;
+  phrases?: unknown[];
   onresult: ((event: RecognitionEvent) => void) | null;
   onerror: ((event: Event & { error?: string }) => void) | null;
   onend: (() => void) | null;
@@ -46,17 +49,24 @@ type BrowserRecognition = {
 };
 
 type BrowserRecognitionConstructor = new () => BrowserRecognition;
+type SpeechRecognitionPhraseConstructor = new (phrase: string, boost?: number) => unknown;
 
 declare global {
   interface Window {
     SpeechRecognition?: BrowserRecognitionConstructor;
     webkitSpeechRecognition?: BrowserRecognitionConstructor;
+    SpeechRecognitionPhrase?: SpeechRecognitionPhraseConstructor;
   }
 }
 
 const STORAGE_KEY = "bom9-meetings";
+const VOCABULARY_KEY = "bom9-vocabulary";
 const EMPTY_MEETINGS: SavedMeeting[] = [];
 const WAVE_BARS = [18, 31, 48, 64, 42, 74, 92, 58, 36, 71, 96, 62, 38, 78, 51, 29, 16];
+
+function parseVocabulary(value: string) {
+  return value.split(/[\n,]/).map((term) => term.trim()).filter(Boolean).slice(0, 30);
+}
 
 function getStoredMeetings() {
   try {
@@ -136,6 +146,8 @@ export default function Home() {
   const [clock, setClock] = useState("");
   const [noteDraft, setNoteDraft] = useState("");
   const [liveNotes, setLiveNotes] = useState<TimedNote[]>([]);
+  const [transcriptDraft, setTranscriptDraft] = useState("");
+  const [vocabulary, setVocabulary] = useState("");
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const recognition = useRef<BrowserRecognition | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -146,10 +158,18 @@ export default function Home() {
   const finalTranscript = useRef("");
   const interimTranscript = useRef("");
   const titleWasEdited = useRef(false);
+  const vocabularyRef = useRef<string[]>([]);
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
   }, []);
+
+  useEffect(() => {
+    const savedVocabulary = window.localStorage.getItem(VOCABULARY_KEY) || "";
+    setVocabulary(savedVocabulary);
+    vocabularyRef.current = parseVocabulary(savedVocabulary);
+  }, []);
+
 
   useEffect(() => {
     const updateClock = () => setClock(new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date()));
@@ -214,6 +234,13 @@ export default function Home() {
     setNotionUrl("");
     setNoteDraft("");
     setLiveNotes([]);
+    setTranscriptDraft("");
+  }
+
+  function updateVocabulary(value: string) {
+    setVocabulary(value);
+    vocabularyRef.current = parseVocabulary(value);
+    window.localStorage.setItem(VOCABULARY_KEY, value);
   }
 
   function addLiveNote() {
@@ -253,6 +280,7 @@ export default function Home() {
       meetingTime,
       audioSize: recorded.size,
       notes: liveNotes,
+      vocabulary: vocabularyRef.current,
       notionState: "syncing",
     };
     persist([saved, ...getStoredMeetings()]);
@@ -302,12 +330,21 @@ export default function Home() {
     instance.lang = "ko-KR";
     instance.continuous = true;
     instance.interimResults = true;
+    instance.maxAlternatives = 3;
+    if (window.SpeechRecognitionPhrase && vocabularyRef.current.length) {
+      instance.phrases = vocabularyRef.current.map((term) => new window.SpeechRecognitionPhrase!(term, 8));
+    }
     instance.onresult = (event) => {
       let interim = "";
+      let finalChunk = "";
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
         const result = event.results[index];
-        if (result.isFinal) finalTranscript.current += `${result[0].transcript} `;
+        if (result.isFinal) finalChunk += result[0].transcript + " ";
         else interim += result[0].transcript;
+      }
+      if (finalChunk.trim()) {
+        finalTranscript.current = (finalTranscript.current + " " + finalChunk).trim();
+        setTranscriptDraft(finalTranscript.current);
       }
       interimTranscript.current = interim;
       setNotionStatus(interim ? `듣는 중: ${interim}` : "음성을 듣는 중…");
@@ -341,7 +378,7 @@ export default function Home() {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
       shouldListen.current = true;
       if (!startRecognition()) {
         shouldListen.current = false;
@@ -379,6 +416,7 @@ export default function Home() {
     shouldSave.current = true;
     if (interimTranscript.current.trim()) {
       finalTranscript.current = `${finalTranscript.current} ${interimTranscript.current}`.trim();
+      setTranscriptDraft(finalTranscript.current);
       interimTranscript.current = "";
     }
     recognition.current?.stop();
@@ -467,6 +505,12 @@ export default function Home() {
                 <input type="time" value={meetingTime} onChange={(event) => setMeetingTime(event.target.value)} />
               </label>
             </div>
+            <div className="transcription-tools">
+              <label className="vocabulary-field">인식 보조 용어
+                <input value={vocabulary} onChange={(event) => updateVocabulary(event.target.value)} placeholder="예: 구심점, 화웨이, 홍길동 (쉼표로 구분)" />
+              </label>
+              <p>지원 브라우저에서는 등록한 고유명사를 인식 보정에 사용합니다. Claude 분석에도 함께 참고됩니다.</p>
+            </div>
             <div className="recording-console">
               {!recording ? <button className="record-orb" onClick={startRecording} type="button" aria-label="회의 녹음 시작">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="12" rx="4" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" /></svg>
@@ -480,6 +524,17 @@ export default function Home() {
                 <div className="recording-controls"><button className="pause-recording" onClick={togglePause} type="button">{paused ? "녹음 다시 시작" : "일시 중단"}</button><button className="finish-recording" onClick={stopRecording} type="button"><span /> 녹음 완료</button></div>
               </>}
             </div>
+            <section className="transcript-editor" aria-label="실시간 음성 원문">
+              <div className="live-notes-heading">
+                <div><p className="eyebrow">LIVE TRANSCRIPT</p><h3>음성 원문 보정</h3></div>
+                <span>{recording ? "입력 중" : "녹음 대기"}</span>
+              </div>
+              <textarea value={transcriptDraft} disabled={!recording} onChange={(event) => {
+                finalTranscript.current = event.target.value;
+                setTranscriptDraft(event.target.value);
+              }} placeholder="자동 인식된 원문이 이곳에 표시됩니다. 필요한 부분은 직접 수정하세요." rows={5} />
+              <p className="note-hint">{recording ? "수정한 원문이 최종 회의록과 Claude 분석에 그대로 반영됩니다." : "녹음을 시작하면 자동 인식 원문을 확인하고 수정할 수 있습니다."}</p>
+            </section>
             <section className={`live-notes${recording ? " is-ready" : ""}`} aria-label="실시간 메모">
               <div className="live-notes-heading">
                 <div><p className="eyebrow">LIVE MEMO</p><h3>실시간 메모</h3></div>
