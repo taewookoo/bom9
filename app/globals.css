@@ -20,16 +20,26 @@ button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: wait; opacity: .55; }
 main { width: min(100% - 40px, 1180px); margin: 0 auto; padding: 44px 0 72px; }
-.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: 0 0 30px; }
+.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: 18px 0 42px; }
 .current-clock {
   flex: 0 0 auto;
-  padding: 7px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--muted);
   background: var(--paper);
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+.current-clock::before {
+  color: #8a8d92;
+  font-size: 11px;
+  font-weight: 700;
+  content: "현재 시간";
 }
 .eyebrow { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .1em; }
 h1, h2, h3, p { margin-top: 0; }
@@ -178,9 +188,10 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
 }
 @media (max-width: 560px) {
   main { width: 100%; padding: 0 0 32px; }
-  .hero { align-items: center; padding: 28px 20px 24px; }
+  .hero { align-items: center; padding: 34px 20px 30px; }
   .hero .eyebrow { display: none; }
-  .current-clock { padding: 6px 8px; font-size: 11px; }
+  .current-clock { gap: 6px; padding: 8px 10px; font-size: 12px; }
+  .current-clock::before { font-size: 10px; }
   h1 { font-size: 29px; }
   .recorder { border-right: 0; border-left: 0; border-radius: 0; padding: 24px 20px; }
   .history-sidebar { margin: 16px 12px 0; border-radius: 18px; }
