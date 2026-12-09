@@ -331,8 +331,9 @@ export default function Home() {
     instance.continuous = true;
     instance.interimResults = true;
     instance.maxAlternatives = 3;
-    if (window.SpeechRecognitionPhrase && vocabularyRef.current.length) {
-      instance.phrases = vocabularyRef.current.map((term) => new window.SpeechRecognitionPhrase!(term, 8));
+    const Phrase = window.SpeechRecognitionPhrase;
+    if (Phrase && vocabularyRef.current.length) {
+      instance.phrases = vocabularyRef.current.map((term) => new Phrase(term, 8));
     }
     instance.onresult = (event) => {
       let interim = "";
