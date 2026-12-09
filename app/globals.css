@@ -20,7 +20,17 @@ button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: wait; opacity: .55; }
 main { width: min(100% - 40px, 1180px); margin: 0 auto; padding: 44px 0 72px; }
-.hero { display: flex; align-items: baseline; gap: 18px; padding: 0 0 30px; }
+.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: 0 0 30px; }
+.current-clock {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--paper);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .eyebrow { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .1em; }
 h1, h2, h3, p { margin-top: 0; }
 h1 { margin: 0; font-size: clamp(28px, 3.5vw, 40px); font-weight: 750; letter-spacing: -.055em; line-height: 1.12; }
@@ -152,7 +162,8 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
 .history-item p { margin: 0; color: var(--muted); font-size: 12px; }
 .history-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 11px; color: var(--muted); font-size: 12px; }
 .history-meta span + span::before { display: inline-block; width: 3px; height: 3px; margin: 0 8px 2px 0; border-radius: 50%; background: #b8b8b2; content: ""; }
-.history-actions { display: flex; flex-wrap: wrap; gap: 13px; margin-top: 14px; font-size: 13px; }
+.history-actions { display: flex; flex-wrap: wrap; gap: 11px 13px; margin-top: 14px; font-size: 13px; }
+.delete-button { color: #b93e44; }
 .notion-badge { padding: 6px 9px; border-radius: 999px; font-size: 11px; font-weight: 720; white-space: nowrap; }
 .notion-badge.complete { background: #ebf7ef; color: #177044; }
 .notion-badge.failed { background: #fff0ef; color: #c64b4f; }
@@ -167,8 +178,9 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
 }
 @media (max-width: 560px) {
   main { width: 100%; padding: 0 0 32px; }
-  .hero { padding: 28px 20px 24px; }
+  .hero { align-items: center; padding: 28px 20px 24px; }
   .hero .eyebrow { display: none; }
+  .current-clock { padding: 6px 8px; font-size: 11px; }
   h1 { font-size: 29px; }
   .recorder { border-right: 0; border-left: 0; border-radius: 0; padding: 24px 20px; }
   .history-sidebar { margin: 16px 12px 0; border-radius: 18px; }
