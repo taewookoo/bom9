@@ -391,7 +391,7 @@ export default function Home() {
     <main>
       <header className="hero">
         <p className="eyebrow">BOM9 / RECORDS</p>
-        <h1>기록하라 구심점</h1>
+        <h1>기록하라, 구심점!</h1>
       </header>
 
       <div className="studio-layout">
