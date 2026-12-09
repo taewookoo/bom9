@@ -10,6 +10,8 @@ type Minutes = {
   discussionPoints: string[];
 };
 
+type TimedNote = { id: string; elapsed: number; text: string };
+
 type SavedMeeting = Minutes & {
   id: string;
   transcript: string;
@@ -17,6 +19,7 @@ type SavedMeeting = Minutes & {
   meetingDate: string;
   meetingTime?: string;
   audioSize?: number;
+  notes?: TimedNote[];
   notionState?: "syncing" | "complete" | "failed";
   notionUrl?: string;
 };
@@ -111,7 +114,7 @@ function meetingDateTime(meetingDate: string, meetingTime: string) {
 }
 
 function toMarkdown(meeting: SavedMeeting) {
-  return `# ${meeting.title}\n\n회의일: ${meeting.meetingDate || "미정"}\n\n${meeting.summary}\n\n## 원문\n${meeting.transcript}\n`;
+  const notes = meeting.notes?.length ? `\n\n## 실시간 메모\n${meeting.notes.map((note) => `- ${formatDuration(note.elapsed)} · ${note.text}`).join("\n")}` : "";\n  return `# ${meeting.title}\n\n회의일: ${meeting.meetingDate || "미정"}\n\n${meeting.summary}${notes}\n\n## 원문\n${meeting.transcript}\n`;
 }
 
 export default function Home() {
@@ -128,6 +131,8 @@ export default function Home() {
   const [notionUrl, setNotionUrl] = useState("");
   const [meetings, setMeetings] = useState<SavedMeeting[]>(EMPTY_MEETINGS);
   const [clock, setClock] = useState("");
+  const [noteDraft, setNoteDraft] = useState("");
+  const [liveNotes, setLiveNotes] = useState<TimedNote[]>([]);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const recognition = useRef<BrowserRecognition | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -204,6 +209,19 @@ export default function Home() {
     setError("");
     setNotionStatus("");
     setNotionUrl("");
+    setNoteDraft("");
+    setLiveNotes([]);
+  }
+
+  function addLiveNote() {
+    const text = noteDraft.trim();
+    if (!text) return;
+    setLiveNotes((notes) => [...notes, { id: crypto.randomUUID(), elapsed, text }]);
+    setNoteDraft("");
+  }
+
+  function removeLiveNote(id: string) {
+    setLiveNotes((notes) => notes.filter((note) => note.id !== id));
   }
 
   async function saveToNotion(transcript: string, recorded: File) {
@@ -231,6 +249,7 @@ export default function Home() {
       meetingDate,
       meetingTime,
       audioSize: recorded.size,
+      notes: liveNotes,
       notionState: "syncing",
     };
     persist([saved, ...getStoredMeetings()]);
@@ -458,6 +477,28 @@ export default function Home() {
                 <div className="recording-controls"><button className="pause-recording" onClick={togglePause} type="button">{paused ? "녹음 다시 시작" : "일시 중단"}</button><button className="finish-recording" onClick={stopRecording} type="button"><span /> 녹음 완료</button></div>
               </>}
             </div>
+            {recording && <section className="live-notes" aria-label="실시간 메모">
+              <div className="live-notes-heading">
+                <div><p className="eyebrow">LIVE MEMO</p><h3>실시간 메모</h3></div>
+                <time>{formatDuration(elapsed)}</time>
+              </div>
+              <div className="note-composer">
+                <textarea value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} onKeyDown={(event) => {
+                  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    addLiveNote();
+                  }
+                }} placeholder="지금 논의 중인 내용을 메모하세요." rows={3} />
+                <button type="button" onClick={addLiveNote} disabled={!noteDraft.trim()}>메모 추가</button>
+              </div>
+              <p className="note-hint">현재 녹음 시간에 맞춰 저장됩니다. Ctrl/⌘ + Enter로도 추가할 수 있습니다.</p>
+              {liveNotes.length > 0 && <ol className="live-note-list">
+                {liveNotes.map((note) => <li key={note.id}>
+                  <time>{formatDuration(note.elapsed)}</time><p>{note.text}</p>
+                  <button type="button" onClick={() => removeLiveNote(note.id)} aria-label={`${formatDuration(note.elapsed)} 메모 삭제`}>삭제</button>
+                </li>)}
+              </ol>}
+            </section>}
             {file && <div className="file-name">최근 녹음: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB <button className="text-button" type="button" onClick={downloadAudio}>녹음 파일 내려받기</button></div>}
             <p className="privacy">Chrome 또는 Edge의 무료 실시간 음성 인식을 사용합니다. 업로드 파일 전사는 지원하지 않습니다.</p>
             {error && <p className="error" role="alert">{error}</p>}
