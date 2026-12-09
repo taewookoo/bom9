@@ -116,15 +116,15 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
 .recorder-deck {
   display: grid;
   width: min(100%, 620px);
-  min-height: 144px;
-  padding: 24px 28px;
+  min-height: 54px;
+  padding: 10px 18px;
   border: 0;
   border-radius: 16px;
   background: #15233d;
   color: #fff;
 }
-.recorder-deck p { margin: 0 0 20px; color: #dce3ef; font-size: 13px; font-weight: 700; letter-spacing: .03em; text-align: left; }
-.audio-wave { display: flex; align-items: center; justify-content: center; gap: 4px; height: 52px; }
+.recorder-deck p { margin: 0 0 6px; color: #dce3ef; font-size: 13px; font-weight: 700; letter-spacing: .03em; text-align: left; }
+.audio-wave { display: flex; align-items: center; justify-content: center; gap: 3px; height: 24px; }
 .audio-wave i { width: 3px; min-height: 5px; border-radius: 99px; background: #ffffff; opacity: .45; transform: scaleY(.32); }
 .recorder-deck.is-recording .audio-wave i { animation: audio-wave .9s ease-in-out infinite alternate; opacity: 1; }
 .recorder-deck.is-paused .audio-wave i { animation: none; opacity: .3; transform: scaleY(.25); }
@@ -332,7 +332,7 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
   .history-sidebar { margin: 16px 12px 0; border-radius: 18px; }
   .date-time-fields { grid-template-columns: 1fr 1fr; }
   .record-orb { min-height: 104px; padding: 21px; }
-  .recorder-deck { min-height: 128px; padding: 22px; }
+  .recorder-deck { min-height: 54px; padding: 10px 14px; }
   .recording-controls { width: 100%; }
   .recording-controls button { flex: 1; padding: 0 12px; }
   .note-composer { grid-template-columns: 1fr; }
