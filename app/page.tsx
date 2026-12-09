@@ -242,12 +242,17 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(saved),
       });
-      const result = (await response.json()) as { error?: string; meetingUrl?: string };
+      const result = (await response.json()) as {
+        error?: string;
+        meetingUrl?: string;
+        analysis?: Pick<Minutes, "summary" | "decisions" | "actionItems" | "discussionPoints">;
+        analysisWarning?: string;
+      };
       if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
-      const updated = { ...saved, notionState: "complete" as const, notionUrl: result.meetingUrl };
+      const updated = { ...saved, ...result.analysis, notionState: "complete" as const, notionUrl: result.meetingUrl };
       persist([updated, ...getStoredMeetings().filter((meeting) => meeting.id !== updated.id)]);
       setNotionUrl(result.meetingUrl || "");
-      setNotionStatus("Notion 회의록 등록이 완료되었습니다.");
+      setNotionStatus(result.analysisWarning ? `Notion 원문은 등록됐지만 Claude 분석은 완료되지 않았습니다: ${result.analysisWarning}` : "Claude 분석 및 Notion 회의록 등록이 완료되었습니다.");
       const now = koreaDateParts();
       const nextMeetings = getStoredMeetings();
       titleWasEdited.current = false;
