@@ -477,28 +477,28 @@ export default function Home() {
                 <div className="recording-controls"><button className="pause-recording" onClick={togglePause} type="button">{paused ? "녹음 다시 시작" : "일시 중단"}</button><button className="finish-recording" onClick={stopRecording} type="button"><span /> 녹음 완료</button></div>
               </>}
             </div>
-            {recording && <section className="live-notes" aria-label="실시간 메모">
+            <section className={`live-notes${recording ? " is-ready" : ""}`} aria-label="실시간 메모">
               <div className="live-notes-heading">
                 <div><p className="eyebrow">LIVE MEMO</p><h3>실시간 메모</h3></div>
                 <time>{formatDuration(elapsed)}</time>
               </div>
               <div className="note-composer">
-                <textarea value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} onKeyDown={(event) => {
+                <textarea value={noteDraft} disabled={!recording} onChange={(event) => setNoteDraft(event.target.value)} onKeyDown={(event) => {
                   if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
                     event.preventDefault();
                     addLiveNote();
                   }
                 }} placeholder="지금 논의 중인 내용을 메모하세요." rows={3} />
-                <button type="button" onClick={addLiveNote} disabled={!noteDraft.trim()}>메모 추가</button>
+                <button type="button" onClick={addLiveNote} disabled={!recording || !noteDraft.trim()}>메모 추가</button>
               </div>
-              <p className="note-hint">현재 녹음 시간에 맞춰 저장됩니다. Ctrl/⌘ + Enter로도 추가할 수 있습니다.</p>
+              <p className="note-hint">{recording ? "현재 녹음 시간에 맞춰 저장됩니다. Ctrl/⌘ + Enter로도 추가할 수 있습니다." : "녹음을 시작하면 현재 시간에 맞춰 메모를 추가할 수 있습니다."}</p>
               {liveNotes.length > 0 && <ol className="live-note-list">
                 {liveNotes.map((note) => <li key={note.id}>
                   <time>{formatDuration(note.elapsed)}</time><p>{note.text}</p>
                   <button type="button" onClick={() => removeLiveNote(note.id)} aria-label={`${formatDuration(note.elapsed)} 메모 삭제`}>삭제</button>
                 </li>)}
               </ol>}
-            </section>}
+            </section>
             {file && <div className="file-name">최근 녹음: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB <button className="text-button" type="button" onClick={downloadAudio}>녹음 파일 내려받기</button></div>}
             <p className="privacy">Chrome 또는 Edge의 무료 실시간 음성 인식을 사용합니다. 업로드 파일 전사는 지원하지 않습니다.</p>
             {error && <p className="error" role="alert">{error}</p>}
