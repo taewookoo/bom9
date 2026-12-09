@@ -135,6 +135,7 @@ export default function Home() {
   const shouldSave = useRef(false);
   const saveStarted = useRef(false);
   const finalTranscript = useRef("");
+  const interimTranscript = useRef("");
   const titleWasEdited = useRef(false);
 
   useEffect(() => () => {
@@ -174,6 +175,7 @@ export default function Home() {
 
   function resetRecording() {
     finalTranscript.current = "";
+    interimTranscript.current = "";
     saveStarted.current = false;
     shouldSave.current = false;
     setFile(null);
@@ -186,24 +188,22 @@ export default function Home() {
     if (saveStarted.current) return;
     saveStarted.current = true;
     const normalized = transcript.trim();
-    if (!normalized) {
-      setError("음성을 인식하지 못했습니다. 조용한 장소에서 다시 녹음해 주세요.");
-      return;
-    }
+    const hasTranscript = Boolean(normalized);
+    const transcriptForNotion = normalized || "음성 인식 결과를 받지 못했습니다. 녹음 파일은 기록을 만든 기기의 브라우저에서 내려받을 수 있습니다.";
 
     const storedMeetings = getStoredMeetings();
     const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, storedMeetings);
     setMeetingTitle(title);
     const minutes: Minutes = {
       title,
-      summary: "브라우저 실시간 음성 인식으로 생성된 회의 원문입니다.",
+      summary: hasTranscript ? "브라우저 실시간 음성 인식으로 생성된 회의 원문입니다." : "음성 인식 결과를 받지 못해 원문 없이 저장된 회의 기록입니다.",
       decisions: [],
       actionItems: [],
       discussionPoints: [],
     };
     const saved: SavedMeeting = {
       ...minutes,
-      transcript: normalized,
+      transcript: transcriptForNotion,
       id: crypto.randomUUID(),
       createdAt: meetingDateTime(meetingDate, meetingTime),
       meetingDate,
@@ -260,6 +260,7 @@ export default function Home() {
         if (result.isFinal) finalTranscript.current += `${result[0].transcript} `;
         else interim += result[0].transcript;
       }
+      interimTranscript.current = interim;
       setNotionStatus(interim ? `듣는 중: ${interim}` : "음성을 듣는 중…");
     };
     instance.onerror = (event) => {
@@ -327,6 +328,10 @@ export default function Home() {
   function stopRecording() {
     shouldListen.current = false;
     shouldSave.current = true;
+    if (interimTranscript.current.trim()) {
+      finalTranscript.current = `${finalTranscript.current} ${interimTranscript.current}`.trim();
+      interimTranscript.current = "";
+    }
     recognition.current?.stop();
     recognition.current = null;
     mediaRecorder.current?.stop();
