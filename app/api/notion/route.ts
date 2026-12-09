@@ -253,6 +253,7 @@ export async function POST(request: Request) {
   }
 
   try {
+    const meetingSource = await getDataSource(meetingsSourceId);
     let analysis = fallbackAnalysis(meeting);
     let analysisWarning = "";
     try {
@@ -262,7 +263,6 @@ export async function POST(request: Request) {
     }
 
     const record: MeetingPayload = { ...meeting, ...analysis };
-    const meetingSource = await getDataSource(meetingsSourceId);
     const meetingPage = await createPage(meetingsSourceId, pageProperties(meetingSource, record.title, meetingDateTime(record.meetingDate, record.meetingTime)), [
       heading("일시"),
       paragraph(meetingSchedule(record.meetingDate, record.meetingTime)),
