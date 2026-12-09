@@ -127,6 +127,7 @@ export default function Home() {
   const [notionStatus, setNotionStatus] = useState("");
   const [notionUrl, setNotionUrl] = useState("");
   const [meetings, setMeetings] = useState<SavedMeeting[]>(EMPTY_MEETINGS);
+  const [clock, setClock] = useState("");
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const recognition = useRef<BrowserRecognition | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -140,6 +141,13 @@ export default function Home() {
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
+  }, []);
+
+  useEffect(() => {
+    const updateClock = () => setClock(new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date()));
+    updateClock();
+    const clockTimer = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(clockTimer);
   }, []);
 
   useEffect(() => {
@@ -166,6 +174,20 @@ export default function Home() {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     setMeetings(next);
     window.dispatchEvent(new Event("bom9-storage"));
+  }
+
+  function renameMeeting(id: string) {
+    const meeting = getStoredMeetings().find((item) => item.id === id);
+    if (!meeting) return;
+    const nextTitle = window.prompt("회의 제목을 수정하세요.", meeting.title);
+    if (nextTitle === null || !nextTitle.trim()) return;
+    persist(getStoredMeetings().map((item) => item.id === id ? { ...item, title: nextTitle.trim() } : item));
+  }
+
+  function deleteMeeting(id: string) {
+    const meeting = getStoredMeetings().find((item) => item.id === id);
+    if (!meeting || !window.confirm(`"${meeting.title}" 기록을 이 목록에서 삭제할까요? Notion에 등록된 회의록은 삭제되지 않습니다.`)) return;
+    persist(getStoredMeetings().filter((item) => item.id !== id));
   }
 
   function startTimer() {
@@ -390,8 +412,11 @@ export default function Home() {
   return (
     <main>
       <header className="hero">
-        <p className="eyebrow">BOM9 / RECORDS</p>
-        <h1>기록하라, 구심점!</h1>
+        <div>
+          <p className="eyebrow">BOM9 / RECORDS</p>
+          <h1>기록하라, 구심점!</h1>
+        </div>
+        <time className="current-clock" aria-label="현재 시각">{clock}</time>
       </header>
 
       <div className="studio-layout">
@@ -442,7 +467,7 @@ export default function Home() {
             {meetings.length === 0 ? <div className="history-empty"><p>아직 저장한 회의가 없습니다.</p></div> : meetings.map((meeting) => <article className="history-item" key={meeting.id}>
               <div className="history-item-top"><div><h3>{meeting.title}</h3><p>{formatMeetingDateTime(meeting.createdAt)}</p></div><span className={`notion-badge ${meeting.notionState || "none"}`}>{meeting.notionState === "complete" ? "업로드 완료" : meeting.notionState === "failed" ? "업로드 실패" : meeting.notionState === "syncing" ? "업로드 중" : "미연동"}</span></div>
               <div className="history-meta"><span>{formatFileSize(meeting.audioSize)}</span><span>원문 기록</span></div>
-              <div className="history-actions">{meeting.notionUrl ? <a className="text-button" href={meeting.notionUrl} target="_blank" rel="noreferrer">회의록 보기 ↗</a> : <span>회의록 링크 없음</span>}<button className="text-button" type="button" onClick={() => downloadMarkdown(meeting)}>기록 다운로드</button></div>
+              <div className="history-actions">{meeting.notionUrl ? <a className="text-button" href={meeting.notionUrl} target="_blank" rel="noreferrer">회의록 보기 ↗</a> : <span>회의록 링크 없음</span>}<button className="text-button" type="button" onClick={() => downloadMarkdown(meeting)}>기록 다운로드</button><button className="text-button" type="button" onClick={() => renameMeeting(meeting.id)}>이름 수정</button><button className="text-button delete-button" type="button" onClick={() => deleteMeeting(meeting.id)}>기록 삭제</button></div>
             </article>)}
           </div>
         </aside>
