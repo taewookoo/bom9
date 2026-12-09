@@ -528,7 +528,7 @@ export default function Home() {
             {!recording && file && <section className="transcript-editor" aria-label="최종 음성 원문">
               <div className="live-notes-heading">
                 <div><p className="eyebrow">LIVE TRANSCRIPT</p><h3>음성 원문 보정</h3></div>
-                <span>{recording ? "입력 중" : "녹음 대기"}</span>
+                <span>최종 원문</span>
               </div>
               <textarea value={transcriptDraft || "음성 인식 결과를 받지 못했습니다."} readOnly aria-label="최종 음성 원문" rows={8} />
               <p className="note-hint">녹음 종료 시점의 전체 음성 원문입니다. Notion 회의록에도 함께 저장됩니다.</p>
