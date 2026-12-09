@@ -41,7 +41,7 @@ main { width: min(100% - 40px, 1180px); margin: 0 auto; padding: 44px 0 72px; }
   font-weight: 700;
   content: "현재 시간";
 }
-.eyebrow { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .1em; }
+.eyebrow { margin: 4px 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .1em; }
 h1, h2, h3, p { margin-top: 0; }
 h1 { margin: 0; font-size: clamp(28px, 3.5vw, 40px); font-weight: 750; letter-spacing: -.055em; line-height: 1.12; }
 h2 { letter-spacing: -.035em; }
