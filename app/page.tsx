@@ -114,7 +114,10 @@ function meetingDateTime(meetingDate: string, meetingTime: string) {
 }
 
 function toMarkdown(meeting: SavedMeeting) {
-  const notes = meeting.notes?.length ? `\n\n## 실시간 메모\n${meeting.notes.map((note) => `- ${formatDuration(note.elapsed)} · ${note.text}`).join("\n")}` : "";\n  return `# ${meeting.title}\n\n회의일: ${meeting.meetingDate || "미정"}\n\n${meeting.summary}${notes}\n\n## 원문\n${meeting.transcript}\n`;
+  const notes = meeting.notes?.length
+    ? "\n\n## 실시간 메모\n" + meeting.notes.map((note) => "- " + formatDuration(note.elapsed) + " · " + note.text).join("\n")
+    : "";
+  return "# " + meeting.title + "\n\n회의일: " + (meeting.meetingDate || "미정") + "\n\n" + meeting.summary + notes + "\n\n## 원문\n" + meeting.transcript + "\n";
 }
 
 export default function Home() {
