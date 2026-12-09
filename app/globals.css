@@ -142,6 +142,52 @@ input:focus, textarea:focus { border-color: #777b80; box-shadow: 0 0 0 3px #eded
 .finish-recording { border: 0; background: var(--accent); color: #fff; }
 .finish-recording:hover { background: var(--accent-dark); }
 .finish-recording span { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 2px; background: currentColor; }
+.transcription-tools {
+  width: min(100%, 620px);
+  margin: 2px auto 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fafaf8;
+}
+.vocabulary-field {
+  display: grid;
+  gap: 8px;
+  color: #31343a;
+  font-size: 13px;
+  font-weight: 720;
+}
+.vocabulary-field input { height: 44px; background: #fff; font-size: 13px; }
+.transcription-tools p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.transcript-editor {
+  width: min(100%, 620px);
+  margin: 0 auto 20px;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--line);
+}
+.transcript-editor > textarea {
+  min-height: 126px;
+  padding: 14px;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.transcript-editor > textarea:disabled,
+.live-notes textarea:disabled { background: #f7f7f5; color: #8a8d92; }
+.transcript-editor .live-notes-heading > span {
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: #f1f2ef;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 720;
+}
+
 .live-notes {
   width: min(100%, 620px);
   margin: 8px auto 4px;
