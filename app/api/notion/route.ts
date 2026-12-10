@@ -330,7 +330,7 @@ export async function POST(request: Request) {
       analysisWarning = error instanceof Error ? error.message : "Claude 분석에 실패했습니다.";
     }
 
-    const record: MeetingPayload = { ...meeting, ...analysis };
+    const record: MeetingPayload & MeetingAnalysis = { ...meeting, ...analysis };
     const meetingPage = await createPage(meetingsSourceId, pageProperties(meetingSource, record.title, meetingDateTime(record.meetingDate, record.meetingTime)), [
       paragraph(`일자: ${koreanMeetingDate(record.meetingDate)}${record.meetingTime ? ` · ${record.meetingTime}` : ""}`),
       paragraph(`주요 안건: ${record.summary}`),
