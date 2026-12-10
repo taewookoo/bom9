@@ -291,26 +291,31 @@ export async function POST(request: Request) {
       paragraph("bom9 기록 ID: " + record.id),
     ]);
 
-    if (record.actionItems.length) {
-      if (!actionsSourceId) throw new Error("Notion 할 일 데이터 소스가 설정되지 않았습니다.");
-      const actionSource = await getDataSource(actionsSourceId);
-      await Promise.all(record.actionItems.map((item) => createPage(
-        actionsSourceId,
-        pageProperties(actionSource, item.task, asDate(item.dueDate)),
-        [
-          heading("담당자"),
-          paragraph(item.owner || "미정"),
-          heading("연결된 회의"),
-          paragraph(record.title),
-          paragraph(meetingPage.url || ""),
-          paragraph("bom9 기록 ID: " + record.id),
-        ],
-      )));
+    let actionCount = 0;
+    if (record.actionItems.length && actionsSourceId) {
+      try {
+        const actionSource = await getDataSource(actionsSourceId);
+        await Promise.all(record.actionItems.map((item) => createPage(
+          actionsSourceId,
+          pageProperties(actionSource, item.task, asDate(item.dueDate)),
+          [
+            heading("담당자"),
+            paragraph(item.owner || "미정"),
+            heading("연결된 회의"),
+            paragraph(record.title),
+            paragraph(meetingPage.url || ""),
+            paragraph("bom9 기록 ID: " + record.id),
+          ],
+        )));
+        actionCount = record.actionItems.length;
+      } catch {
+        actionCount = 0;
+      }
     }
 
     return NextResponse.json({
       meetingUrl: meetingPage.url,
-      actionCount: record.actionItems.length,
+      actionCount,
       analysis: {
         summary: record.summary,
         decisions: record.decisions,
