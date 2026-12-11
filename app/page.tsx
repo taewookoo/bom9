@@ -152,6 +152,7 @@ export default function Home() {
   const recognition = useRef<BrowserRecognition | null>(null);
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<number | null>(null);
+  const recognitionRestartTimer = useRef<number | null>(null);
   const shouldListen = useRef(false);
   const shouldSave = useRef(false);
   const saveStarted = useRef(false);
@@ -162,6 +163,8 @@ export default function Home() {
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
+    if (recognitionRestartTimer.current !== null) window.clearTimeout(recognitionRestartTimer.current);
+    recognition.current?.stop();
   }, []);
 
   useEffect(() => {
@@ -235,6 +238,8 @@ export default function Home() {
     setNoteDraft("");
     setLiveNotes([]);
     setTranscriptDraft("");
+    if (recognitionRestartTimer.current !== null) window.clearTimeout(recognitionRestartTimer.current);
+    recognitionRestartTimer.current = null;
   }
 
   function updateVocabulary(value: string) {
@@ -319,6 +324,21 @@ export default function Home() {
     }
   }
 
+  function clearRecognitionRestart() {
+    if (recognitionRestartTimer.current !== null) window.clearTimeout(recognitionRestartTimer.current);
+    recognitionRestartTimer.current = null;
+  }
+
+  function restartRecognitionSoon() {
+    if (!shouldListen.current || recognitionRestartTimer.current !== null) return;
+    setNotionStatus("음성 인식 연결을 다시 시작하는 중…");
+    recognitionRestartTimer.current = window.setTimeout(() => {
+      recognitionRestartTimer.current = null;
+      if (!shouldListen.current) return;
+      if (!startRecognition() && shouldListen.current) restartRecognitionSoon();
+    }, 500);
+  }
+
   function startRecognition() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
@@ -351,23 +371,27 @@ export default function Home() {
       setNotionStatus(interim ? `듣는 중: ${interim}` : "음성을 듣는 중…");
     };
     instance.onerror = (event) => {
-      if (event.error !== "aborted" && event.error !== "no-speech") {
-        setError("음성 인식을 계속할 수 없습니다. 마이크 권한과 인터넷 연결을 확인해 주세요.");
+      const reason = event.error || "unknown";
+      if (reason === "aborted" || reason === "no-speech") return;
+      if (reason === "not-allowed" || reason === "service-not-allowed") {
+        shouldListen.current = false;
+        clearRecognitionRestart();
+        setError("음성 인식 권한이 없습니다. 브라우저 설정에서 마이크 권한을 허용해 주세요.");
+        return;
       }
+      setNotionStatus("음성 인식 연결이 끊겨 복구하는 중…");
     };
     instance.onend = () => {
-      if (shouldListen.current) {
-        try {
-          instance.start();
-        } catch {}
-      }
+      if (recognition.current === instance) recognition.current = null;
+      if (shouldListen.current) restartRecognitionSoon();
     };
     recognition.current = instance;
     try {
       instance.start();
       return true;
     } catch {
-      setError("음성 인식을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      if (recognition.current === instance) recognition.current = null;
+      setError("음성 인식을 시작하지 못했습니다. Chrome 앱에서 마이크 권한과 인터넷 연결을 확인해 주세요.");
       return false;
     }
   }
@@ -420,6 +444,7 @@ export default function Home() {
       setTranscriptDraft(finalTranscript.current);
       interimTranscript.current = "";
     }
+    clearRecognitionRestart();
     recognition.current?.stop();
     recognition.current = null;
     mediaRecorder.current?.stop();
@@ -436,7 +461,9 @@ export default function Home() {
     if (recorder.state === "recording") {
       recorder.pause();
       shouldListen.current = false;
+      clearRecognitionRestart();
       recognition.current?.stop();
+      recognition.current = null;
       if (timer.current !== null) window.clearInterval(timer.current);
       timer.current = null;
       setPaused(true);
@@ -446,9 +473,10 @@ export default function Home() {
     if (recorder.state === "paused") {
       recorder.resume();
       shouldListen.current = true;
-      try {
-        recognition.current?.start();
-      } catch {}
+      if (!startRecognition()) {
+        shouldListen.current = false;
+        setError("음성 인식을 다시 시작하지 못했습니다. Chrome 앱에서 다시 시도해 주세요.");
+      }
       startTimer();
       setPaused(false);
       setNotionStatus("음성을 듣는 중…");
@@ -556,7 +584,7 @@ export default function Home() {
               </ol>}
             </section>}
             {file && <div className="file-name">최근 녹음: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB <button className="text-button" type="button" onClick={downloadAudio}>녹음 파일 내려받기</button></div>}
-            <p className="privacy">Chrome 또는 Edge의 무료 실시간 음성 인식을 사용합니다. 업로드 파일 전사는 지원하지 않습니다.</p>
+            <p className="privacy">데스크톱 Chrome·Edge와 모바일 Chrome을 지원합니다. 모바일은 Chrome 앱에서 열고 화면을 켠 상태로 사용하세요. 업로드 파일 전사는 지원하지 않습니다.</p>
             {error && <p className="error" role="alert">{error}</p>}
             {notionStatus && <p className="notion-status" role="status">{syncing ? "Notion에 기록하는 중…" : notionStatus} {notionUrl && <a href={notionUrl} target="_blank" rel="noreferrer">Notion에서 열기 ↗</a>}</p>}
           </section>
