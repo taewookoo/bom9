@@ -1,9 +1,13 @@
 // Fictional sample records shown with `?demo`, for portfolio screenshots.
 // They live only in memory: demo mode never reads or writes localStorage.
 
+import type { MeetingType } from "./meeting-types";
+
 type DemoMeeting = {
   id: string;
   title: string;
+  meetingType: MeetingType;
+  attendees: string[];
   meetingDate: string;
   meetingTime: string;
   createdAt: string;
@@ -35,6 +39,8 @@ function timed(transcript: string, duration: number) {
 const MEETINGS: Omit<DemoMeeting, "segments">[] = [
   {
     id: "demo-1",
+    meetingType: "minutes",
+    attendees: ["김민지", "박서준", "정우진", "이도윤", "최하은"],
     keywords: ["출시 범위", "온보딩", "녹음 안정성", "앱스토어 심사", "요금제 실험"],
     title: "12/15 주간 제품 회의",
     meetingDate: "2026-12-15",
@@ -72,6 +78,8 @@ const MEETINGS: Omit<DemoMeeting, "segments">[] = [
   },
   {
     id: "demo-2",
+    meetingType: "minutes",
+    attendees: ["최하은", "김민지", "정우진"],
     keywords: ["상세 화면", "플로팅 도크", "다크 테마", "디자인 시스템"],
     title: "12/12 디자인 리뷰",
     meetingDate: "2026-12-12",
@@ -102,6 +110,8 @@ const MEETINGS: Omit<DemoMeeting, "segments">[] = [
   },
   {
     id: "demo-3",
+    meetingType: "interview",
+    attendees: ["이도윤", "최하은", "김민지"],
     keywords: ["고객 인터뷰", "액션 아이템", "노션 연동", "인식 보조 용어"],
     title: "12/10 고객 인터뷰 회고",
     meetingDate: "2026-12-10",
@@ -128,6 +138,8 @@ const MEETINGS: Omit<DemoMeeting, "segments">[] = [
   },
   {
     id: "demo-4",
+    meetingType: "minutes",
+    attendees: ["정우진", "박서준", "김민지"],
     keywords: ["스프린트", "구조화 출력", "노션 API", "실시간 자막"],
     title: "12/08 개발 스프린트 계획",
     meetingDate: "2026-12-08",
@@ -158,6 +170,8 @@ const MEETINGS: Omit<DemoMeeting, "segments">[] = [
   },
   {
     id: "demo-5",
+    meetingType: "brainstorm",
+    attendees: ["이도윤", "김민지"],
     keywords: ["출시 캠페인", "카피", "사전 신청", "커뮤니티"],
     title: "12/03 마케팅 협업 회의",
     meetingDate: "2026-12-03",
@@ -184,6 +198,8 @@ const MEETINGS: Omit<DemoMeeting, "segments">[] = [
   },
   {
     id: "demo-6",
+    meetingType: "minutes",
+    attendees: ["김민지", "박서준", "정우진", "이도윤", "최하은"],
     keywords: ["OKR", "주간 활성 사용자", "저장 성공률"],
     title: "12/01 12월 OKR 킥오프",
     meetingDate: "2026-12-01",

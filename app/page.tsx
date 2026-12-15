@@ -1155,7 +1155,7 @@ export default function Home() {
           <button type="button" className="ghost-link" onClick={() => setView("home")}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>회의 기록
           </button>
-          <div className="tool-row">
+          <div className="tool-row" data-tour="tools">
             {hasAnalysis(detail) && detail.transcript && <label className="type-select">
               <span className="sr-only">회의 유형</span>
               <select value={meetingTypeOf(detail.meetingType)} disabled={detail.notionState === "syncing"} onChange={(event) => changeMeetingType(detail, event.target.value as MeetingType)}>
@@ -1309,7 +1309,7 @@ export default function Home() {
         <span className={`wave${paused ? " is-paused" : ""}`} aria-hidden="true">{WAVE_BARS.map((height, index) => <i key={index} style={{ height, animationDelay: `${index * -0.09}s` }} />)}</span>
         <button type="button" className={memoOpen ? "is-on" : ""} onClick={() => setMemoOpen((open) => !open)}>메모 {liveNotes.length || ""}</button>
         <button type="button" onClick={togglePause}>{paused ? "다시 시작" : "일시정지"}</button>
-        <button type="button" className="dock-primary" onClick={stopRecording}>완료</button>
+        <button type="button" className="dock-primary is-stop" onClick={stopRecording} aria-label="녹음 완료"><span className="stop-mark" aria-hidden="true" />완료</button>
       </div>}
 
       {welcome && tour === null && <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
