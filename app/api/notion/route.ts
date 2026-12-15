@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../../../lib/analysis-cleanup";
+import { getDataSource, notionFetch, statusProperties, typeProperty, type DataSource } from "../../../lib/notion-server";
 
 export const runtime = "nodejs";
 
@@ -37,10 +38,7 @@ type MeetingAnalysis = {
   keywords: string[];
   uncertainties: string[];
 };
-type NotionProperty = { id: string; type: string };
-type DataSource = { properties: Record<string, NotionProperty> };
 
-const NOTION_VERSION = "2026-12-01";
 
 function asDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
@@ -328,29 +326,6 @@ function textBlocks(content: string) {
     .map((chunk) => paragraph(chunk.trim())).filter((block) => block.paragraph.rich_text[0]?.text.content);
 }
 
-function typeProperty(source: DataSource, type: string) {
-  return Object.values(source.properties).find((property) => property.type === type);
-}
-
-async function notionFetch(path: string, init?: RequestInit) {
-  const response = await fetch(`https://api.notion.com/v1${path}`, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${process.env.NOTION_API_KEY}`,
-      "Notion-Version": NOTION_VERSION,
-      "Content-Type": "application/json",
-      ...init?.headers,
-    },
-  });
-  const body = await response.json().catch(() => null) as { message?: string } | null;
-  if (!response.ok) throw new Error(body?.message || "Notion API 요청에 실패했습니다.");
-  return body;
-}
-
-async function getDataSource(id: string) {
-  return notionFetch(`/data_sources/${id}`) as Promise<DataSource>;
-}
-
 function pageProperties(source: DataSource, title: string, date: string) {
   const titleProperty = typeProperty(source, "title");
   if (!titleProperty) throw new Error("Notion 데이터 소스에 제목 속성이 없습니다.");
@@ -428,12 +403,14 @@ export async function POST(request: Request) {
 
     let actionCount = 0;
     const pageIds = meetingPage.id ? [meetingPage.id] : [];
+    let actionPageIds: (string | null)[] = [];
+    let actionPageUrls: (string | null)[] = [];
     if (record.actionItems.length && actionsSourceId) {
       try {
         const actionSource = await getDataSource(actionsSourceId);
         const actionPages = await Promise.all(record.actionItems.map((item) => createPage(
           actionsSourceId,
-          pageProperties(actionSource, item.task, asDate(item.dueDate)),
+          { ...pageProperties(actionSource, item.task, asDate(item.dueDate)), ...statusProperties(actionSource, "시작 전") },
           [
             heading("담당자"),
             paragraph(item.owner || "미정"),
@@ -444,6 +421,8 @@ export async function POST(request: Request) {
           ],
         )));
         pageIds.push(...actionPages.map((page) => page.id).filter((id): id is string => Boolean(id)));
+        actionPageIds = actionPages.map((page) => page.id || null);
+        actionPageUrls = actionPages.map((page) => page.url || null);
         actionCount = record.actionItems.length;
       } catch {
         actionCount = 0;
@@ -458,6 +437,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       meetingUrl: meetingPage.url,
       pageIds,
+      actionPageIds,
+      actionPageUrls,
       actionCount,
       analysis: {
         summary: record.summary,

@@ -73,3 +73,15 @@ export function saveAudio(id: string, audio: Blob) {
 export function deleteAudio(id: string) {
   return run("audio", "readwrite", (objects) => objects.delete(id)).catch(() => undefined);
 }
+
+export async function loadTodos<T>(): Promise<T[]> {
+  try {
+    return (await run<T[] | undefined>("kv", "readonly", (objects) => objects.get("todos"))) || [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveTodos<T>(todos: T[]) {
+  return run("kv", "readwrite", (objects) => objects.put(todos, "todos")).catch(() => undefined);
+}

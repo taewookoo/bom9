@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../lib/analysis-cleanup";
 import { DEMO_MEETINGS } from "../lib/demo-meetings";
-import { deleteAudio, loadAudio, loadMeetings, saveAudio, saveMeetings } from "../lib/store";
+import { deleteAudio, loadAudio, loadMeetings, loadTodos, saveAudio, saveMeetings, saveTodos } from "../lib/store";
 import { paragraphsOf, transcriptText, type Segment } from "../lib/transcript";
 import { TOUR_STEPS, Tour } from "./tour";
+import { StatusPill, TodoPage } from "./todo-page";
+import { linkMeetingTodos, newTodo, todoFor, type Todo, type TodoStatus } from "../lib/todos";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
 type WorkUpdate = { title: string; details: string[] };
@@ -39,6 +41,9 @@ type SavedMeeting = Minutes & {
   notionState?: "syncing" | "complete" | "failed";
   notionUrl?: string;
   notionPageIds?: string[];
+  actionPageIds?: (string | null)[];
+  actionPageUrls?: (string | null)[];
+  todosLinked?: boolean;
 };
 
 type Analysis = Partial<Pick<SavedMeeting, "summary" | "decisions" | "actionItems" | "workUpdates" | "scheduleItems" | "conclusion" | "keywords">>;
@@ -77,7 +82,7 @@ declare global {
   }
 }
 
-type View = "home" | "detail" | "focus";
+type View = "home" | "detail" | "focus" | "todo";
 type Panel = "memo" | "text" | null;
 
 const VOCABULARY_KEY = "bom9-vocabulary";
@@ -115,6 +120,25 @@ function repairMeeting(meeting: SavedMeeting): SavedMeeting {
     scheduleItems: objects(source.scheduleItems).map((item) => ({ date: cleanDate(item.date), content: cleanAnalysisText(String(item.content || "")) })).filter((item) => item.content),
     actionItems: objects(source.actionItems).map((item) => ({ task: cleanAnalysisText(String(item.task || "")), owner: cleanAnalysisText(String(item.owner || "")), dueDate: cleanDate(item.dueDate) })).filter((item) => item.task),
   };
+}
+
+const DEMO_STATUSES: TodoStatus[] = ["진행 중", "시작 전", "완료", "미실시"];
+
+function demoTodos() {
+  let turn = 0;
+  return (DEMO_MEETINGS as SavedMeeting[]).reduce<Todo[]>((todos, meeting) => linkMeetingTodos(todos, meeting), [])
+    .map((todo) => ({ ...todo, status: DEMO_STATUSES[turn++ % DEMO_STATUSES.length], notionUrl: "https://www.notion.so/" }));
+}
+
+// Meetings saved before the to-do list existed get their action items linked once.
+function backfillTodos(meetings: SavedMeeting[], todos: Todo[]) {
+  let nextTodos = todos;
+  const nextMeetings = meetings.map((meeting) => {
+    if (meeting.todosLinked || !meeting.actionItems?.length || !hasAnalysis(meeting)) return meeting;
+    nextTodos = linkMeetingTodos(nextTodos, meeting);
+    return { ...meeting, todosLinked: true };
+  });
+  return { meetings: nextMeetings, todos: nextTodos, changed: nextTodos !== todos };
 }
 
 function repairAll(stored: SavedMeeting[]) {
@@ -298,6 +322,8 @@ export default function Home() {
   const [tour, setTour] = useState<number | null>(null);
   const [welcome, setWelcome] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [todos, setTodos] = useState<Todo[]>([]);
+  const [todoSyncing, setTodoSyncing] = useState(false);
   const [memoOpen, setMemoOpen] = useState(false);
   const [view, setView] = useState<View>("home");
   const [selectedId, setSelectedId] = useState("");
@@ -318,6 +344,7 @@ export default function Home() {
   const titleWasEdited = useRef(false);
   const demo = useRef(false);
   const meetingsRef = useRef<SavedMeeting[]>([]);
+  const todosRef = useRef<Todo[]>([]);
   const elapsedRef = useRef(0);
   const segmentsRef = useRef<Segment[]>([]);
   const interimStart = useRef<number | null>(null);
@@ -337,11 +364,16 @@ export default function Home() {
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("bom9");
     async function refreshMeetings(first: boolean) {
       demo.current = new URLSearchParams(window.location.search).has("demo");
-      const { repaired, changed } = repairAll(demo.current ? DEMO_MEETINGS as SavedMeeting[] : await loadMeetings<SavedMeeting>());
+      const loadedMeetings = repairAll(demo.current ? DEMO_MEETINGS as SavedMeeting[] : await loadMeetings<SavedMeeting>());
+      const linked = demo.current ? { meetings: loadedMeetings.repaired, todos: demoTodos(), changed: false } : backfillTodos(loadedMeetings.repaired, await loadTodos<Todo>());
       if (!active) return;
-      if (changed && !demo.current) void saveMeetings(repaired);
+      const repaired = linked.meetings;
+      if ((loadedMeetings.changed || linked.changed) && !demo.current) void saveMeetings(repaired);
+      if (linked.changed && !demo.current) void saveTodos(linked.todos);
       meetingsRef.current = repaired;
       setMeetings(repaired);
+      todosRef.current = linked.todos;
+      setTodos(linked.todos);
       setLoaded(true);
       if (!first) return;
       const savedVocabulary = window.localStorage.getItem(VOCABULARY_KEY) || "";
@@ -375,6 +407,93 @@ export default function Home() {
 
   function currentMeetings() {
     return meetingsRef.current;
+  }
+
+  function persistTodos(next: Todo[]) {
+    todosRef.current = next;
+    setTodos(next);
+    if (!demo.current) void saveTodos(next);
+  }
+
+  async function todoRequest(body: Record<string, unknown>) {
+    const response = await fetch("/api/todos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const result = await response.json().catch(() => ({})) as { error?: string; pageId?: string; url?: string; items?: Record<string, { status?: TodoStatus; title: string; dueDate: string; url?: string; removed: boolean }> };
+    if (!response.ok) throw new Error(result.error || "Notion 요청에 실패했습니다.");
+    return result;
+  }
+
+  function patchTodo(id: string, patch: Partial<Todo>) {
+    persistTodos(todosRef.current.map((todo) => todo.id === id ? { ...todo, ...patch } : todo));
+  }
+
+  // Status, title and due date go to the Notion to-do page; owner and notes stay in bom9.
+  async function pushTodo(id: string, patch: Partial<Todo>) {
+    const todo = todosRef.current.find((item) => item.id === id);
+    if (!todo || demo.current || !todo.title.trim()) return;
+    try {
+      if (todo.notionPageId) {
+        await todoRequest({ action: "update", pageId: todo.notionPageId, status: patch.status, title: patch.title, dueDate: patch.dueDate });
+      } else {
+        const created = await todoRequest({ action: "create", title: todo.title, status: todo.status, dueDate: todo.dueDate });
+        if (created.pageId) patchTodo(id, { notionPageId: created.pageId, notionUrl: created.url });
+      }
+    } catch (reason) {
+      setError(`Notion 할 일에 반영하지 못했어요: ${reason instanceof Error ? reason.message : "알 수 없는 오류"}`);
+    }
+  }
+
+  function updateTodo(id: string, patch: Partial<Todo>, push = false) {
+    patchTodo(id, patch);
+    if (push) void pushTodo(id, patch);
+  }
+
+  function createTodo() {
+    const todo = newTodo({ title: "" });
+    persistTodos([todo, ...todosRef.current]);
+    return todo.id;
+  }
+
+  function deleteTodo(id: string) {
+    const todo = todosRef.current.find((item) => item.id === id);
+    persistTodos(todosRef.current.filter((item) => item.id !== id));
+    if (todo?.notionPageId && !demo.current) void todoRequest({ action: "remove", pageId: todo.notionPageId }).catch(() => undefined);
+  }
+
+  async function pullTodos() {
+    const ids = todosRef.current.map((todo) => todo.notionPageId).filter((id): id is string => Boolean(id));
+    if (demo.current || !ids.length) return;
+    setTodoSyncing(true);
+    try {
+      const { items = {} } = await todoRequest({ action: "pull", pageIds: ids });
+      persistTodos(todosRef.current.map((todo) => {
+        const item = todo.notionPageId ? items[todo.notionPageId] : undefined;
+        if (!item) return todo;
+        if (item.removed) return { ...todo, notionPageId: undefined, notionUrl: undefined };
+        return { ...todo, status: item.status || todo.status, title: item.title || todo.title, dueDate: item.dueDate, notionUrl: item.url || todo.notionUrl };
+      }));
+    } catch {
+      setNotice("Notion 진행 상태를 불러오지 못해 이 기기에 저장된 상태로 보여 드려요.");
+    } finally {
+      setTodoSyncing(false);
+    }
+  }
+
+  function openTodos() {
+    setView("todo");
+    setPanel(null);
+    setVocabularyOpen(false);
+    void pullTodos();
+  }
+
+  function toggleActionItem(meeting: SavedMeeting, task: string, done: boolean) {
+    const todo = todoFor(todosRef.current, meeting.id, task);
+    if (todo) {
+      updateTodo(todo.id, { status: done ? "완료" : "시작 전" }, true);
+      return;
+    }
+    const item = meeting.actionItems.find((action) => action.task === task);
+    const created = newTodo({ title: task, owner: item?.owner || "", dueDate: item?.dueDate || "", meetingId: meeting.id, sourceTask: task, status: done ? "완료" : "시작 전" });
+    persistTodos([created, ...todosRef.current]);
   }
 
   function replaceMeeting(updated: SavedMeeting) {
@@ -454,9 +573,11 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...saved, transcript: transcriptOf(saved), replacePageIds: saved.notionPageIds }),
       });
-      const result = (await response.json()) as { error?: string; meetingUrl?: string; pageIds?: string[]; analysis?: Analysis; analysisWarning?: string };
+      const result = (await response.json()) as { error?: string; meetingUrl?: string; pageIds?: string[]; actionPageIds?: (string | null)[]; actionPageUrls?: (string | null)[]; analysis?: Analysis; analysisWarning?: string };
       if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
-      replaceMeeting({ ...saved, ...result.analysis, notionState: "complete", notionUrl: result.meetingUrl, notionPageIds: result.pageIds });
+      const done: SavedMeeting = { ...saved, ...result.analysis, notionState: "complete", notionUrl: result.meetingUrl, notionPageIds: result.pageIds, actionPageIds: result.actionPageIds, actionPageUrls: result.actionPageUrls, todosLinked: true };
+      replaceMeeting(done);
+      if (!result.analysisWarning) persistTodos(linkMeetingTodos(todosRef.current, done));
       if (result.analysisWarning) setNotice(`Notion에는 기록했지만 요점 정리는 끝내지 못했어요: ${result.analysisWarning}`);
       return true;
     } catch (reason) {
@@ -534,6 +655,8 @@ export default function Home() {
     demo.current = true;
     meetingsRef.current = DEMO_MEETINGS as SavedMeeting[];
     setMeetings(meetingsRef.current);
+    todosRef.current = demoTodos();
+    setTodos(todosRef.current);
     moveTour(0);
   }
 
@@ -549,6 +672,8 @@ export default function Home() {
     const { repaired } = repairAll(await loadMeetings<SavedMeeting>());
     meetingsRef.current = repaired;
     setMeetings(repaired);
+    todosRef.current = await loadTodos<Todo>();
+    setTodos(todosRef.current);
   }
 
   function reanalyze(meeting: SavedMeeting) {
@@ -857,9 +982,23 @@ export default function Home() {
     <div className="app">
       <header className="topbar">
         <button type="button" className="wordmark" onClick={() => setView("home")}>bom9</button>
+        <nav className="tabs" aria-label="화면">
+          <button type="button" className={view !== "todo" ? "is-on" : ""} aria-current={view !== "todo" ? "page" : undefined} onClick={() => { setView("home"); setPanel(null); }}>회의록</button>
+          <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={openTodos}>To-do 리스트{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
+        </nav>
       </header>
 
-      {!detail && loaded && <main className="home is-ready">
+      {view === "todo" && loaded && <TodoPage
+        todos={todos}
+        meetingTitles={Object.fromEntries(meetings.map((meeting) => [meeting.id, meeting.title]))}
+        syncing={todoSyncing}
+        onUpdate={updateTodo}
+        onCreate={createTodo}
+        onDelete={deleteTodo}
+        onOpenMeeting={openMeeting}
+      />}
+
+      {!detail && view !== "todo" && loaded && <main className="home is-ready">
         <div className="section-head">
           <div className="section-title">
             <h1>회의 기록</h1>
@@ -979,11 +1118,14 @@ export default function Home() {
           </section>
           <section className="block" data-tour="actions">
             <h2>3. 차주 주요 액션 아이템</h2>
-            {(detail.actionItems?.length || 0) > 0 ? <div className="todo-list">{detail.actionItems.map((item, index) => <label className="todo" key={index}>
-              <input type="checkbox" />
-              <span>{item.task}</span>
-              <em>담당: {item.owner || "미정"}{item.dueDate ? ` · ${item.dueDate}` : ""}</em>
-            </label>)}</div> : <p className="muted">정해진 액션 아이템이 없어요.</p>}
+            {(detail.actionItems?.length || 0) > 0 ? <div className="todo-list">{detail.actionItems.map((item, index) => {
+              const linkedTodo = todoFor(todos, detail.id, item.task);
+              return <label className="todo" key={index}>
+                <input type="checkbox" checked={linkedTodo?.status === "완료"} onChange={(event) => toggleActionItem(detail, item.task, event.target.checked)} />
+                <span>{item.task}</span>
+                <em>{linkedTodo && linkedTodo.status !== "완료" && linkedTodo.status !== "시작 전" && <StatusPill status={linkedTodo.status} />}담당: {item.owner || "미정"}{item.dueDate ? ` · ${item.dueDate}` : ""}</em>
+              </label>;
+            })}</div> : <p className="muted">정해진 액션 아이템이 없어요.</p>}
           </section>
           <section className="block">
             <h2>4. 회의 결론</h2>
