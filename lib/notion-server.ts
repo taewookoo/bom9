@@ -94,19 +94,33 @@ async function pageBlocks(pageId: string) {
   return blocks;
 }
 
-// Pages made from meeting analysis already carry 담당자/연결된 회의 sections, so
-// bom9's memo lives only under its own "메모" heading and nothing else is touched.
-function notesSection(blocks: Block[]) {
+// The memo is the run of plain paragraphs at the top of the page. Pages made from
+// meeting analysis begin with a 담당자 heading, so their sections are never read
+// as memo; a non-paragraph block (image, to-do, heading) ends the memo.
+function leadingParagraphs(blocks: Block[]) {
+  const end = blocks.findIndex((block) => block.type !== "paragraph");
+  return blocks.slice(0, end < 0 ? blocks.length : end);
+}
+
+// Earlier versions kept the memo under its own "메모" heading.
+function legacySection(blocks: Block[]) {
   const start = blocks.findIndex((block) => HEADINGS.includes(block.type) && blockText(block).trim() === NOTES_HEADING);
-  if (start < 0) return null;
+  if (start < 0) return [];
   let end = start + 1;
   while (end < blocks.length && !HEADINGS.includes(blocks[end].type)) end += 1;
-  return { heading: blocks[start], body: blocks.slice(start + 1, end), last: end === blocks.length };
+  return blocks.slice(start, end);
+}
+
+function joinNotes(blocks: Block[]) {
+  return blocks.map(blockText).join("\n").replace(/\n+$/, "");
 }
 
 export async function readNotes(pageId: string) {
-  const section = notesSection(await pageBlocks(pageId));
-  return section ? section.body.map(blockText).join("\n").replace(/\n+$/, "") : undefined;
+  const blocks = await pageBlocks(pageId);
+  const top = leadingParagraphs(blocks);
+  if (top.length) return joinNotes(top);
+  const legacy = legacySection(blocks);
+  return legacy.length ? joinNotes(legacy.slice(1)) : undefined;
 }
 
 function noteParagraphs(notes: string) {
@@ -118,18 +132,14 @@ function noteParagraphs(notes: string) {
 }
 
 export async function writeNotes(pageId: string, notes: string) {
-  const section = notesSection(await pageBlocks(pageId));
-  const stale = section ? [...section.body, ...(section.last ? [] : [section.heading])] : [];
-  for (const block of stale) await notionFetch(`/blocks/${block.id}`, { method: "DELETE" });
-  if (!notes.trim()) {
-    if (section?.last) await notionFetch(`/blocks/${section.heading.id}`, { method: "DELETE" });
-    return;
-  }
-  const children = [
-    ...(section?.last ? [] : [{ object: "block", type: "heading_2", heading_2: { rich_text: [{ type: "text", text: { content: NOTES_HEADING } }] } }]),
-    ...noteParagraphs(notes),
-  ].slice(0, 400);
-  for (let start = 0; start < children.length; start += 100) {
-    await notionFetch(`/blocks/${pageId}/children`, { method: "PATCH", body: JSON.stringify({ children: children.slice(start, start + 100) }) });
+  const blocks = await pageBlocks(pageId);
+  for (const block of [...leadingParagraphs(blocks), ...legacySection(blocks)]) await notionFetch(`/blocks/${block.id}`, { method: "DELETE" });
+  if (!notes.trim()) return;
+  const children = noteParagraphs(notes).slice(0, 400);
+  const batches: unknown[][] = [];
+  for (let start = 0; start < children.length; start += 100) batches.push(children.slice(start, start + 100));
+  // Each batch goes to the start, so the last one is sent first to keep the order.
+  for (const batch of batches.reverse()) {
+    await notionFetch(`/blocks/${pageId}/children`, { method: "PATCH", body: JSON.stringify({ children: batch, position: { type: "start" } }) });
   }
 }
