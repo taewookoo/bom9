@@ -345,6 +345,7 @@ export default function Home() {
   const demo = useRef(false);
   const meetingsRef = useRef<SavedMeeting[]>([]);
   const todosRef = useRef<Todo[]>([]);
+  const todoNotionOff = useRef(false);
   const elapsedRef = useRef(0);
   const segmentsRef = useRef<Segment[]>([]);
   const interimStart = useRef<number | null>(null);
@@ -416,7 +417,14 @@ export default function Home() {
   }
 
   async function todoRequest(body: Record<string, unknown>) {
+    if (todoNotionOff.current) throw new Error("off");
     const response = await fetch("/api/todos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    // Without a configured to-do database the list still works locally: say so once, then stop asking.
+    if (response.status === 503) {
+      todoNotionOff.current = true;
+      setNotice("Notion 할 일 DB가 아직 연결되지 않아 To-do는 이 기기에만 저장돼요.");
+      throw new Error("off");
+    }
     const result = await response.json().catch(() => ({})) as { error?: string; pageId?: string; url?: string; items?: Record<string, { status?: TodoStatus; title: string; dueDate: string; url?: string; removed: boolean }> };
     if (!response.ok) throw new Error(result.error || "Notion 요청에 실패했습니다.");
     return result;
@@ -438,6 +446,7 @@ export default function Home() {
         if (created.pageId) patchTodo(id, { notionPageId: created.pageId, notionUrl: created.url });
       }
     } catch (reason) {
+      if (reason instanceof Error && reason.message === "off") return;
       setError(`Notion 할 일에 반영하지 못했어요: ${reason instanceof Error ? reason.message : "알 수 없는 오류"}`);
     }
   }
@@ -471,8 +480,8 @@ export default function Home() {
         if (item.removed) return { ...todo, notionPageId: undefined, notionUrl: undefined };
         return { ...todo, status: item.status || todo.status, title: item.title || todo.title, dueDate: item.dueDate, notionUrl: item.url || todo.notionUrl };
       }));
-    } catch {
-      setNotice("Notion 진행 상태를 불러오지 못해 이 기기에 저장된 상태로 보여 드려요.");
+    } catch (reason) {
+      if (!(reason instanceof Error && reason.message === "off")) setNotice("Notion 진행 상태를 불러오지 못해 이 기기에 저장된 상태로 보여 드려요.");
     } finally {
       setTodoSyncing(false);
     }
