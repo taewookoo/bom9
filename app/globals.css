@@ -39,13 +39,13 @@ a { color: inherit; }
 
 .app { position: relative; min-height: 100vh; padding-bottom: 140px; }
 
-/* Top bar and setup pill */
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 40px; flex-wrap: wrap; }
+/* Top bar and bottom setup pill */
+.topbar { display: flex; align-items: center; gap: 16px; padding: 20px 40px; }
 .wordmark { font-size: 20px; font-weight: 700; letter-spacing: -0.04em; height: 44px; }
-.topbar-end { width: 60px; }
 .setup-pill {
-  display: flex; align-items: center; min-height: 60px; padding: 6px;
-  border-radius: 30px; background: var(--surface); box-shadow: 0 0 0 1px var(--surface-3);
+  position: fixed; z-index: 30; left: 50%; bottom: 32px; transform: translateX(-50%);
+  display: flex; align-items: center; min-height: 64px; padding: 8px;
+  border-radius: 32px; background: var(--surface); box-shadow: var(--shadow), 0 0 0 1px var(--surface-3);
 }
 .pill-field { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0 20px; border-right: 1px solid var(--surface-3); }
 .pill-field > span, .pill-vocab button > span { font-size: 12px; font-weight: 700; color: var(--ink-2); }
@@ -53,7 +53,7 @@ a { color: inherit; }
   border: 0; outline: none; background: transparent; padding: 0;
   font-size: 14px; font-style: normal; color: var(--muted);
 }
-.pill-field input { width: 150px; }
+.pill-field input { width: 300px; }
 .pill-field input:focus { color: var(--ink); }
 .pill-datetime { display: flex; gap: 6px; }
 .pill-datetime input { width: auto; color-scheme: dark; }
@@ -65,7 +65,7 @@ a { color: inherit; }
   background: var(--accent); color: var(--accent-ink);
 }
 .popover {
-  position: absolute; z-index: 20; top: calc(100% + 14px); left: 0; width: 320px;
+  position: absolute; z-index: 20; bottom: calc(100% + 18px); right: 0; width: 320px;
   padding: 18px; border-radius: 20px; background: var(--surface);
   box-shadow: var(--shadow), 0 0 0 1px var(--surface-3);
 }
@@ -221,11 +221,13 @@ a { color: inherit; }
 
 @media (max-width: 860px) {
   .topbar { padding: 16px 20px; }
-  .topbar-end { display: none; }
-  .setup-pill { order: 3; width: 100%; flex-wrap: wrap; border-radius: 24px; padding: 12px; gap: 12px; }
+  .app { padding-bottom: 260px; }
+  .setup-pill { left: 16px; right: 16px; bottom: 16px; transform: none; flex-wrap: wrap; border-radius: 24px; padding: 14px; gap: 12px; }
   .pill-field { flex: 1 1 100%; padding: 0 6px; border-right: 0; }
   .pill-field input { width: 100%; }
+  .pill-datetime input { width: auto; }
   .record-button { width: 100%; height: 52px; border-radius: 16px; }
+  .popover { left: 0; right: auto; width: min(320px, calc(100vw - 64px)); }
   .home, .detail { padding: 20px 20px 32px; }
   .dock { left: 16px; right: 16px; bottom: 16px; transform: none; justify-content: space-between; overflow-x: auto; }
   .dock .wave { display: none; }

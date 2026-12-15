@@ -619,34 +619,6 @@ export default function Home() {
     <div className="app">
       <header className="topbar">
         <button type="button" className="wordmark" onClick={() => setView("home")}>bom9</button>
-        {view === "home" ? <div className="setup-pill">
-          <label className="pill-field">
-            <span>회의</span>
-            <input value={meetingTitle} onChange={(event) => { titleWasEdited.current = Boolean(event.target.value.trim()); setMeetingTitle(event.target.value); }} placeholder="회의 제목" />
-          </label>
-          <div className="pill-field">
-            <span>일시</span>
-            <div className="pill-datetime">
-              <input type="date" aria-label="회의 날짜" value={meetingDate} onChange={(event) => { const next = event.target.value; setMeetingDate(next); if (!titleWasEdited.current) setMeetingTitle(suggestedMeetingTitle(next, meetings)); }} />
-              <input type="time" aria-label="회의 시간" value={meetingTime} onChange={(event) => setMeetingTime(event.target.value)} />
-            </div>
-          </div>
-          <div className="pill-field pill-vocab">
-            <button type="button" onClick={() => setVocabularyOpen((open) => !open)} aria-expanded={vocabularyOpen}>
-              <span>인식 용어</span>
-              <em>{parseVocabulary(vocabulary).length ? `${parseVocabulary(vocabulary)[0]}${parseVocabulary(vocabulary).length > 1 ? ` 외 ${parseVocabulary(vocabulary).length - 1}개` : ""}` : "추가하기"}</em>
-            </button>
-            {vocabularyOpen && <div className="popover">
-              <label>
-                <strong>인식 보조 용어</strong>
-                <textarea value={vocabulary} onChange={(event) => updateVocabulary(event.target.value)} rows={3} placeholder="예: 구심점, 화웨이, 홍길동 (쉼표로 구분)" />
-              </label>
-              <p>고유명사를 등록하면 음성 인식과 요점 정리에 함께 참고해요.</p>
-            </div>}
-          </div>
-          <button type="button" className="record-button" onClick={startRecording} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
-        </div> : <div />}
-        <span className="topbar-end" />
       </header>
 
       {!detail && <main className="home">
@@ -728,6 +700,34 @@ export default function Home() {
           <div className="schedule-list">{detail.scheduleItems?.map((item, index) => <div key={index}><strong>{item.date || "미정"}</strong><span>{item.content}</span></div>)}</div>
         </section>}
       </main>}
+
+      {view === "home" && !recording && <div className="setup-pill" role="region" aria-label="새 회의">
+        <label className="pill-field">
+          <span>회의</span>
+          <input value={meetingTitle} onChange={(event) => { titleWasEdited.current = Boolean(event.target.value.trim()); setMeetingTitle(event.target.value); }} placeholder="회의 제목" />
+        </label>
+        <div className="pill-field">
+          <span>일시</span>
+          <div className="pill-datetime">
+            <input type="date" aria-label="회의 날짜" value={meetingDate} onChange={(event) => { const next = event.target.value; setMeetingDate(next); if (!titleWasEdited.current) setMeetingTitle(suggestedMeetingTitle(next, meetings)); }} />
+            <input type="time" aria-label="회의 시간" value={meetingTime} onChange={(event) => setMeetingTime(event.target.value)} />
+          </div>
+        </div>
+        <div className="pill-field pill-vocab">
+          <button type="button" onClick={() => setVocabularyOpen((open) => !open)} aria-expanded={vocabularyOpen}>
+            <span>인식 용어</span>
+            <em>{parseVocabulary(vocabulary).length ? `${parseVocabulary(vocabulary)[0]}${parseVocabulary(vocabulary).length > 1 ? ` 외 ${parseVocabulary(vocabulary).length - 1}개` : ""}` : "추가하기"}</em>
+          </button>
+          {vocabularyOpen && <div className="popover">
+            <label>
+              <strong>인식 보조 용어</strong>
+              <textarea value={vocabulary} onChange={(event) => updateVocabulary(event.target.value)} rows={3} placeholder="예: 구심점, 화웨이, 홍길동 (쉼표로 구분)" />
+            </label>
+            <p>고유명사를 등록하면 음성 인식과 요점 정리에 함께 참고해요.</p>
+          </div>}
+        </div>
+        <button type="button" className="record-button" onClick={startRecording} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
+      </div>}
 
       {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기">
         <button type="button" className={panel === "work" ? "is-on" : ""} onClick={() => setPanel(panel === "work" ? null : "work")}>업무 현황 {workUpdatesOf(detail).length || ""}</button>
