@@ -64,6 +64,7 @@ a { color: inherit; }
   display: flex; align-items: center; justify-content: center;
   background: var(--accent); color: var(--accent-ink);
 }
+.pill-toggle { display: none; }
 .popover {
   position: absolute; z-index: 20; bottom: calc(100% + 18px); right: 0; width: 320px;
   padding: 18px; border-radius: 20px; background: var(--surface);
@@ -247,13 +248,25 @@ a { color: inherit; }
 
 @media (max-width: 860px) {
   .topbar { padding: 16px 20px; }
-  .app { padding-bottom: 260px; }
+  .app { padding-bottom: 140px; }
   .setup-pill { left: 16px; right: 16px; bottom: 16px; transform: none; flex-wrap: wrap; border-radius: 24px; padding: 14px; gap: 12px; }
   .pill-field { flex: 1 1 100%; padding: 0 6px; border-right: 0; }
   .pill-field input { width: 100%; }
   .pill-datetime input { width: auto; }
   .record-button { width: 100%; height: 52px; border-radius: 16px; }
   .popover { left: 0; right: auto; width: min(320px, calc(100vw - 64px)); }
+  .pill-title { padding-right: 52px; }
+  .pill-toggle {
+    position: absolute; top: 12px; right: 12px; display: flex; align-items: center; justify-content: center;
+    width: 40px; height: 40px; border-radius: 12px; background: var(--surface-3); color: var(--ink-2);
+    transition: transform 0.2s ease;
+  }
+  .setup-pill:not(.is-collapsed) .pill-toggle svg { transform: rotate(180deg); }
+  .setup-pill.is-collapsed { flex-wrap: nowrap; padding: 8px 8px 8px 16px; border-radius: 36px; gap: 8px; }
+  .setup-pill.is-collapsed .pill-field:not(.pill-title) { display: none; }
+  .setup-pill.is-collapsed .pill-title { flex: 1 1 auto; min-width: 0; padding: 0; }
+  .setup-pill.is-collapsed .pill-toggle { position: static; order: 1; flex: none; width: 44px; height: 44px; border-radius: 50%; }
+  .setup-pill.is-collapsed .record-button { order: 2; width: 56px; height: 56px; border-radius: 50%; }
   .home, .detail { padding: 20px 20px 32px; }
   .dock { left: 16px; right: 16px; bottom: 16px; transform: none; justify-content: space-between; overflow-x: auto; }
   .dock .wave { display: none; }

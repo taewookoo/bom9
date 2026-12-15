@@ -260,6 +260,7 @@ export default function Home() {
   const [interim, setInterim] = useState("");
   const [vocabulary, setVocabulary] = useState("");
   const [vocabularyOpen, setVocabularyOpen] = useState(false);
+  const [pillOpen, setPillOpen] = useState(false);
   const [memoOpen, setMemoOpen] = useState(false);
   const [view, setView] = useState<View>("home");
   const [selectedId, setSelectedId] = useState("");
@@ -882,8 +883,8 @@ export default function Home() {
         </>}
       </main>}
 
-      {view === "home" && !recording && <div className="setup-pill" role="region" aria-label="새 회의">
-        <label className="pill-field">
+      {view === "home" && !recording && <div className={`setup-pill${pillOpen ? "" : " is-collapsed"}`} role="region" aria-label="새 회의">
+        <label className="pill-field pill-title">
           <span>회의</span>
           <input value={meetingTitle} onChange={(event) => { titleWasEdited.current = Boolean(event.target.value.trim()); setMeetingTitle(event.target.value); }} placeholder="회의 제목" />
         </label>
@@ -908,6 +909,9 @@ export default function Home() {
           </div>}
         </div>
         <button type="button" className="record-button" onClick={startRecording} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
+        <button type="button" className="pill-toggle" onClick={() => { setPillOpen((open) => !open); setVocabularyOpen(false); }} aria-expanded={pillOpen} aria-label={pillOpen ? "회의 설정 접기" : "회의 설정 펼치기"}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+        </button>
       </div>}
 
       {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기">
