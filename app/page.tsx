@@ -981,7 +981,10 @@ export default function Home() {
             <p>고유명사를 등록하면 음성 인식과 요점 정리에 함께 참고해요.</p>
           </div>}
         </div>
-        <button type="button" className="record-button" onClick={startRecording} onPointerMove={trackDroplet} onPointerLeave={resetDroplet} onPointerDown={splashDroplet} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
+        <span className="record-wrap">
+          <span className="record-wave" aria-hidden="true">{WAVE_BARS.map((height, index) => <i key={index} style={{ height: height * 1.4, animationDelay: `${index * -0.11}s` }} />)}</span>
+  <button type="button" className="record-button" onClick={startRecording} onPointerMove={trackDroplet} onPointerLeave={resetDroplet} onPointerDown={splashDroplet} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
+        </span>
         <button type="button" className="pill-toggle" onClick={() => { setPillOpen((open) => !open); setVocabularyOpen(false); }} aria-expanded={pillOpen} aria-label={pillOpen ? "회의 설정 접기" : "회의 설정 펼치기"}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
         </button>
