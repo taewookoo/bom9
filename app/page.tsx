@@ -266,6 +266,10 @@ function splashDroplet(event: ReactPointerEvent<HTMLButtonElement>) {
   event.currentTarget.appendChild(ripple);
 }
 
+function TileArrow() {
+  return <svg className="tile-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8" /></svg>;
+}
+
 function MicIcon() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>;
 }
@@ -866,30 +870,43 @@ export default function Home() {
           </label>}
         </div>
         <div className="card-grid">
-          {recording && <button type="button" className="meeting-card" onClick={() => setView("focus")}>
-            <div className="card-cover is-live">
-              <span className="badge is-live"><span className="live-dot" />{paused ? "일시정지" : "녹음 중"} · {formatDuration(elapsed)}</span>
-              <div className="cover-captions">
-                {captionLines.length > 1 && <span className="cover-old">{captionLines[captionLines.length - 2]}</span>}
-                <span className="cover-now">{captionLines[captionLines.length - 1] || (paused ? "일시정지했어요." : "말씀을 기다리고 있어요.")}</span>
+          {recording && <button type="button" className="tile is-live" onClick={() => setView("focus")}>
+            <div className="tile-top">
+              <div className="tile-badge is-live"><span className="live-dot" />{paused ? "일시정지" : "녹음 중"} · {formatDuration(elapsed)}</div>
+              <TileArrow />
+            </div>
+            <div className="tile-body">
+              <div className="tile-meta">지금</div>
+              <div className="tile-title">{meetingTitle || "새 회의"}</div>
+              <div className="tile-captions">
+                {captionLines.length > 1 && <div className="cover-old">{captionLines[captionLines.length - 2]}</div>}
+                <div className="cover-now">{captionLines[captionLines.length - 1] || (paused ? "일시정지했어요." : "말씀을 기다리고 있어요.")}</div>
               </div>
             </div>
-            <div className="card-body">
-              <div className="card-title"><strong>{meetingTitle || "새 회의"}</strong><span>지금</span></div>
-              <span className="card-gist">눌러서 자막 화면으로 크게 보기</span>
-            </div>
+            <div className="tile-cta">자막 크게 보기</div>
           </button>}
           {visibleMeetings.map((meeting, index) => {
             const parts = dateParts(meeting.meetingDate);
-            return <button type="button" className="meeting-card" key={meeting.id} onClick={() => openMeeting(meeting.id)} data-tour={index === 0 ? "cards" : undefined}>
-              <div className="card-cover">
-                <span className={`badge is-${meeting.notionState || "none"}`}>{meeting.notionState === "complete" ? "Notion 기록됨" : meeting.notionState === "failed" ? "업로드 실패" : meeting.notionState === "syncing" ? "정리하는 중" : "미연동"}</span>
-                <div className="cover-date"><strong>{parts ? String(parts.day).padStart(2, "0") : "--"}</strong><span>{parts ? `${parts.month}월 · ${parts.weekday}` : "날짜 미정"}</span></div>
+            const state = meeting.notionState || "none";
+            return <button type="button" className="tile" key={meeting.id} onClick={() => openMeeting(meeting.id)} data-tour={index === 0 ? "cards" : undefined}>
+              <div className="tile-top">
+                <div className={`tile-badge is-${state}`}>
+                  {state === "syncing" ? <span className="live-dot" /> : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>}
+                  {state === "complete" ? "Notion 기록됨" : state === "failed" ? "업로드 실패" : state === "syncing" ? "정리하는 중" : "미연동"}
+                </div>
+                <TileArrow />
               </div>
-              <div className="card-body">
-                <div className="card-title"><strong>{meeting.title}</strong><span>{formatLength(meeting.duration)}</span></div>
-                <span className="card-gist">{cardGist(meeting)}</span>
+              <div className="tile-body">
+                <div className="tile-meta">{parts ? `${parts.month}월 ${parts.day}일 · ${parts.weekday}` : "날짜 미정"}{meeting.duration ? ` · ${formatLength(meeting.duration)}` : ""}</div>
+                <div className="tile-title">{meeting.title}</div>
+                <div className="tile-gist">{cardGist(meeting)}</div>
+                <div className="tile-stats">
+                  <div><b>{meeting.actionItems?.length || 0}</b>할 일</div>
+                  <div><b>{meeting.scheduleItems?.length || 0}</b>일정</div>
+                  <div><b>{meeting.keywords?.length || 0}</b>키워드</div>
+                </div>
               </div>
+              <div className="tile-cta">회의록 보기</div>
             </button>;
           })}
         </div>
@@ -902,21 +919,21 @@ export default function Home() {
             <p>아직 기록한 회의가 없어요.</p>
             <span>아래에서 제목을 확인하고 마이크 버튼을 누르면 녹음이 시작돼요.</span>
           </div>
-          <a className="sample-card" href="/?demo" target="_blank" rel="noreferrer" aria-label="샘플 회의록 사이트 새 탭에서 열기">
-            <div className="sample-top">
-              <div className="sample-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>샘플 회의록</div>
-              <svg className="sample-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8" /></svg>
+          <a className="tile is-sample" href="/?demo" target="_blank" rel="noreferrer" aria-label="샘플 회의록 사이트 새 탭에서 열기">
+            <div className="tile-top">
+              <div className="tile-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>샘플 회의록</div>
+              <TileArrow />
             </div>
-            <div className="sample-body">
-              <div className="sample-title">{DEMO_MEETINGS[0].title}</div>
-              <div className="sample-gist">{DEMO_MEETINGS[0].summary}</div>
-              <div className="sample-stats">
+            <div className="tile-body">
+              <div className="tile-title">{DEMO_MEETINGS[0].title}</div>
+              <div className="tile-gist">{DEMO_MEETINGS[0].summary}</div>
+              <div className="tile-stats">
                 <div><b>{DEMO_MEETINGS[0].actionItems.length}</b>할 일</div>
                 <div><b>{DEMO_MEETINGS[0].scheduleItems.length}</b>일정</div>
                 <div><b>{DEMO_MEETINGS[0].keywords.length}</b>키워드</div>
               </div>
             </div>
-            <div className="sample-cta">샘플 회의록 보기</div>
+            <div className="tile-cta">샘플 회의록 보기</div>
           </a>
         </div>}
         <p className="footnote">데스크톱 Chrome·Edge와 모바일 Chrome에서 동작해요. 모바일은 화면을 켠 채로 사용해 주세요. 녹음 전에 참석자 모두의 동의를 받아 주세요. {!recording && <button type="button" className="inline-link" onClick={startTour}>기능 둘러보기</button>}</p>
