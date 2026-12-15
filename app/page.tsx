@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../lib/analysis-cleanup";
 import { DEMO_MEETINGS } from "../lib/demo-meetings";
+import { deleteAudio, loadAudio, loadMeetings, saveAudio, saveMeetings } from "../lib/store";
+import { paragraphsOf, transcriptText, type Segment } from "../lib/transcript";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
 type WorkUpdate = { title: string; details: string[] };
@@ -31,11 +33,14 @@ type SavedMeeting = Minutes & {
   workUpdates?: WorkUpdate[];
   scheduleItems?: ScheduleItem[];
   conclusion?: string;
+  keywords?: string[];
+  segments?: Segment[];
   notionState?: "syncing" | "complete" | "failed";
   notionUrl?: string;
+  notionPageIds?: string[];
 };
 
-type Analysis = Partial<Pick<SavedMeeting, "summary" | "decisions" | "actionItems" | "workUpdates" | "scheduleItems" | "conclusion">>;
+type Analysis = Partial<Pick<SavedMeeting, "summary" | "decisions" | "actionItems" | "workUpdates" | "scheduleItems" | "conclusion" | "keywords">>;
 
 type RecognitionResultItem = {
   isFinal: boolean;
@@ -74,7 +79,6 @@ declare global {
 type View = "home" | "detail" | "focus";
 type Panel = "memo" | "text" | null;
 
-const STORAGE_KEY = "bom9-meetings";
 const VOCABULARY_KEY = "bom9-vocabulary";
 const EMPTY_MEETINGS: SavedMeeting[] = [];
 const WAVE_BARS = [8, 14, 20, 12, 24, 18, 10, 22, 16, 24, 12, 18, 8, 6];
@@ -111,15 +115,36 @@ function repairMeeting(meeting: SavedMeeting): SavedMeeting {
   };
 }
 
-function getStoredMeetings() {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]") as SavedMeeting[];
-    const repaired = stored.map(repairMeeting);
-    if (repaired.some((meeting, index) => meeting !== stored[index])) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(repaired));
-    return repaired;
-  } catch {
-    return EMPTY_MEETINGS;
-  }
+function repairAll(stored: SavedMeeting[]) {
+  const repaired = stored.map(repairMeeting);
+  return { repaired, changed: repaired.some((meeting, index) => meeting !== stored[index]) };
+}
+
+function transcriptOf(meeting: SavedMeeting) {
+  return meeting.segments?.length ? transcriptText(meeting.segments) : meeting.transcript;
+}
+
+function matchesQuery(meeting: SavedMeeting, query: string) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return [
+    meeting.title, meeting.summary, meeting.conclusion, meeting.transcript,
+    ...(meeting.keywords || []), ...(meeting.decisions || []),
+    ...workUpdatesOf(meeting).flatMap((update) => [update.title, ...update.details]),
+    ...(meeting.actionItems || []).flatMap((item) => [item.task, item.owner]),
+    ...(meeting.notes || []).map((note) => note.text),
+  ].some((value) => value?.toLowerCase().includes(needle));
+}
+
+// MediaRecorder WebM files carry no duration, so the player cannot seek until
+// it has scanned to the end once.
+function fixStreamDuration(audio: HTMLAudioElement) {
+  if (audio.duration !== Infinity) return;
+  audio.ondurationchange = () => {
+    audio.ondurationchange = null;
+    audio.currentTime = 0;
+  };
+  audio.currentTime = 1e101;
 }
 
 function formatDuration(seconds: number) {
@@ -200,13 +225,14 @@ function workUpdatesOf(meeting: SavedMeeting): WorkUpdate[] {
 
 function toMarkdown(meeting: SavedMeeting) {
   const lines = ["# " + meeting.title, "", "회의일: " + formatWhen(meeting.meetingDate, meeting.meetingTime), "", meeting.summary];
+  if (meeting.keywords?.length) lines.push("", "키워드: " + meeting.keywords.join(", "));
   if (workUpdatesOf(meeting).length) lines.push("", "## 1. 주요 업무 현황");
   for (const update of workUpdatesOf(meeting)) lines.push("", "### " + update.title, ...update.details.map((item) => "- " + item));
   if (meeting.scheduleItems?.length) lines.push("", "## 2. 주요 일정", ...meeting.scheduleItems.map((item) => `- ${item.date || "날짜 미정"} · ${item.content}`));
   if (meeting.actionItems?.length) lines.push("", "## 3. 차주 주요 액션 아이템", ...meeting.actionItems.map((item) => `- [ ] ${item.task} · 담당: ${item.owner || "미정"}${item.dueDate ? ` · ${item.dueDate}` : ""}`));
   if (meeting.conclusion || meeting.decisions?.length) lines.push("", "## 4. 회의 결론", meeting.conclusion || "", ...(meeting.decisions || []).map((item) => "- " + item));
   if (meeting.notes?.length) lines.push("", "## 실시간 메모", ...meeting.notes.map((note) => "- " + formatDuration(note.elapsed) + " · " + note.text));
-  lines.push("", "## 원문", meeting.transcript, "");
+  lines.push("", "## 원문", transcriptOf(meeting), "");
   return lines.join("\n");
 }
 
@@ -222,7 +248,6 @@ export default function Home() {
   const [meetingTitle, setMeetingTitle] = useState("");
   const [meetingDate, setMeetingDate] = useState("");
   const [meetingTime, setMeetingTime] = useState("");
-  const [file, setFile] = useState<File | null>(null);
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -239,7 +264,9 @@ export default function Home() {
   const [view, setView] = useState<View>("home");
   const [selectedId, setSelectedId] = useState("");
   const [panel, setPanel] = useState<Panel>(null);
-  const [lastRecordedId, setLastRecordedId] = useState("");
+  const [query, setQuery] = useState("");
+  const [audio, setAudio] = useState<{ id: string; url: string; blob: Blob } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; draft: Segment[] } | null>(null);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const recognition = useRef<BrowserRecognition | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -252,6 +279,11 @@ export default function Home() {
   const interimTranscript = useRef("");
   const titleWasEdited = useRef(false);
   const demo = useRef(false);
+  const meetingsRef = useRef<SavedMeeting[]>([]);
+  const elapsedRef = useRef(0);
+  const segmentsRef = useRef<Segment[]>([]);
+  const interimStart = useRef<number | null>(null);
+  const player = useRef<HTMLAudioElement | null>(null);
   const vocabularyRef = useRef<string[]>([]);
   const saveRef = useRef<(transcript: string, recorded: File) => void>(() => undefined);
   const viewRef = useRef<View>("home");
@@ -263,41 +295,46 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    function refreshMeetings() {
+    let active = true;
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("bom9");
+    async function refreshMeetings(first: boolean) {
       demo.current = new URLSearchParams(window.location.search).has("demo");
-      const stored = demo.current ? DEMO_MEETINGS as SavedMeeting[] : getStoredMeetings();
-      setMeetings(stored);
+      const { repaired, changed } = repairAll(demo.current ? DEMO_MEETINGS as SavedMeeting[] : await loadMeetings<SavedMeeting>());
+      if (!active) return;
+      if (changed && !demo.current) void saveMeetings(repaired);
+      meetingsRef.current = repaired;
+      setMeetings(repaired);
+      if (!first) return;
       const savedVocabulary = window.localStorage.getItem(VOCABULARY_KEY) || "";
       setVocabulary(savedVocabulary);
       vocabularyRef.current = parseVocabulary(savedVocabulary);
-      if (!meetingDate) {
-        const now = koreaDateParts();
-        setMeetingDate(now.date);
-        setMeetingTime(now.time);
-        setMeetingTitle(suggestedMeetingTitle(now.date, stored));
-      }
+      const now = koreaDateParts();
+      setMeetingDate(now.date);
+      setMeetingTime(now.time);
+      setMeetingTitle(suggestedMeetingTitle(now.date, repaired));
     }
-    refreshMeetings();
-    window.addEventListener("storage", refreshMeetings);
-    window.addEventListener("bom9-storage", refreshMeetings);
+    void refreshMeetings(true);
+    if (channel) channel.onmessage = () => void refreshMeetings(false);
     return () => {
-      window.removeEventListener("storage", refreshMeetings);
-      window.removeEventListener("bom9-storage", refreshMeetings);
+      active = false;
+      channel?.close();
     };
-  }, [meetingDate]);
+  }, []);
 
   function persist(next: SavedMeeting[]) {
-    if (demo.current) {
-      setMeetings(next);
-      return;
-    }
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    meetingsRef.current = next;
     setMeetings(next);
-    window.dispatchEvent(new Event("bom9-storage"));
+    if (demo.current) return;
+    void saveMeetings(next).then(() => {
+      if (typeof BroadcastChannel === "undefined") return;
+      const channel = new BroadcastChannel("bom9");
+      channel.postMessage("meetings");
+      channel.close();
+    });
   }
 
   function currentMeetings() {
-    return demo.current ? meetings : getStoredMeetings();
+    return meetingsRef.current;
   }
 
   function replaceMeeting(updated: SavedMeeting) {
@@ -307,6 +344,7 @@ export default function Home() {
   function openMeeting(id: string) {
     setSelectedId(id);
     setPanel(null);
+    setEditing(null);
     setView("detail");
   }
 
@@ -322,20 +360,25 @@ export default function Home() {
     const meeting = currentMeetings().find((item) => item.id === id);
     if (!meeting || !window.confirm(`"${meeting.title}" 기록을 이 목록에서 삭제할까요? Notion에 등록된 회의록은 삭제되지 않습니다.`)) return;
     persist(currentMeetings().filter((item) => item.id !== id));
+    if (!demo.current) void deleteAudio(id);
     setView("home");
   }
 
   function startTimer() {
     if (timer.current !== null) window.clearInterval(timer.current);
-    timer.current = window.setInterval(() => setElapsed((current) => current + 1), 1000);
+    timer.current = window.setInterval(() => {
+      elapsedRef.current += 1;
+      setElapsed(elapsedRef.current);
+    }, 1000);
   }
 
   function resetRecording() {
     finalTranscript.current = "";
     interimTranscript.current = "";
+    segmentsRef.current = [];
+    interimStart.current = null;
     saveStarted.current = false;
     shouldSave.current = false;
-    setFile(null);
     setError("");
     setNotice("");
     setNoteDraft("");
@@ -369,11 +412,11 @@ export default function Home() {
       const response = await fetch("/api/notion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(saved),
+        body: JSON.stringify({ ...saved, transcript: transcriptOf(saved), replacePageIds: saved.notionPageIds }),
       });
-      const result = (await response.json()) as { error?: string; meetingUrl?: string; analysis?: Analysis; analysisWarning?: string };
+      const result = (await response.json()) as { error?: string; meetingUrl?: string; pageIds?: string[]; analysis?: Analysis; analysisWarning?: string };
       if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
-      replaceMeeting({ ...saved, ...result.analysis, notionState: "complete", notionUrl: result.meetingUrl });
+      replaceMeeting({ ...saved, ...result.analysis, notionState: "complete", notionUrl: result.meetingUrl, notionPageIds: result.pageIds });
       if (result.analysisWarning) setNotice(`Notion에는 기록했지만 요점 정리는 끝내지 못했어요: ${result.analysisWarning}`);
       return true;
     } catch (reason) {
@@ -388,7 +431,7 @@ export default function Home() {
     saveStarted.current = true;
     const normalized = transcript.trim();
     const transcriptForNotion = normalized || "음성 인식 결과를 받지 못했습니다. 녹음 파일은 기록을 만든 기기의 브라우저에서 내려받을 수 있습니다.";
-    const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, getStoredMeetings());
+    const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, currentMeetings());
     const saved: SavedMeeting = {
       title,
       summary: normalized ? RAW_SUMMARY : EMPTY_SUMMARY,
@@ -396,6 +439,7 @@ export default function Home() {
       actionItems: [],
       discussionPoints: [],
       transcript: transcriptForNotion,
+      segments: segmentsRef.current.length ? [...segmentsRef.current] : undefined,
       id: crypto.randomUUID(),
       createdAt: meetingDateTime(meetingDate, meetingTime),
       meetingDate,
@@ -406,13 +450,13 @@ export default function Home() {
       vocabulary: vocabularyRef.current,
       notionState: "syncing",
     };
-    persist([saved, ...getStoredMeetings()]);
-    setLastRecordedId(saved.id);
+    persist([saved, ...currentMeetings()]);
+    if (recorded.size) void saveAudio(saved.id, recorded).catch(() => setNotice("녹음 파일을 이 브라우저에 보관하지 못했어요. 저장 공간을 확인해 주세요."));
     const now = koreaDateParts();
     titleWasEdited.current = false;
     setMeetingDate(now.date);
     setMeetingTime(now.time);
-    setMeetingTitle(suggestedMeetingTitle(now.date, getStoredMeetings()));
+    setMeetingTitle(suggestedMeetingTitle(now.date, currentMeetings()));
     const ok = await syncMeeting(saved);
     if (ok && viewRef.current === "home") openMeeting(saved.id);
   }
@@ -425,6 +469,49 @@ export default function Home() {
     if (demo.current) return;
     setError("");
     void syncMeeting(meeting);
+  }
+
+  function reanalyze(meeting: SavedMeeting) {
+    if (demo.current) {
+      setNotice("샘플 화면에서는 다시 분석하지 않아요.");
+      return;
+    }
+    const warning = !meeting.notionUrl ? "원문을 다시 분석해 Notion에 기록할까요?"
+      : meeting.notionPageIds?.length ? "원문을 다시 분석해 Notion 페이지를 새로 만들고, 이전 페이지는 휴지통으로 옮길까요?"
+        : "원문을 다시 분석해 Notion 페이지를 새로 만들까요? 이 기록은 이전 페이지를 찾을 수 없어 직접 지워 주셔야 해요.";
+    if (window.confirm(warning)) retrySync(meeting);
+  }
+
+  function transcriptDraftOf(meeting: SavedMeeting): Segment[] {
+    return meeting.segments?.length ? paragraphsOf(meeting.segments) : [{ start: -1, text: meeting.transcript }];
+  }
+
+  function saveTranscript(meeting: SavedMeeting, draft: Segment[]) {
+    const kept = draft.map((paragraph) => ({ ...paragraph, text: paragraph.text.trim() })).filter((paragraph) => paragraph.text);
+    const timed = kept.length > 0 && kept.every((paragraph) => paragraph.start >= 0);
+    replaceMeeting({
+      ...meeting,
+      segments: timed ? kept : undefined,
+      transcript: timed ? kept.map((paragraph) => paragraph.text).join(" ") : kept.map((paragraph) => paragraph.text).join("\n\n"),
+    });
+    setEditing(null);
+    setNotice("원문을 고쳤어요. 요점에 반영하려면 다시 분석을 눌러 주세요.");
+  }
+
+  async function copyTranscript(meeting: SavedMeeting) {
+    try {
+      await navigator.clipboard.writeText(transcriptOf(meeting));
+      setNotice("원문을 복사했어요.");
+    } catch {
+      setError("원문을 복사하지 못했어요.");
+    }
+  }
+
+  function seek(seconds: number) {
+    const element = player.current;
+    if (!element || seconds < 0) return;
+    element.currentTime = seconds;
+    void element.play();
   }
 
   function clearRecognitionRestart() {
@@ -468,8 +555,11 @@ export default function Home() {
       const chunk = finalChunk.trim();
       if (chunk) {
         finalTranscript.current = (finalTranscript.current + " " + chunk).trim();
+        segmentsRef.current.push({ start: interimStart.current ?? elapsedRef.current, text: chunk });
+        interimStart.current = null;
         setCaptions((lines) => [...lines, chunk].slice(-3));
       }
+      if (nextInterim && interimStart.current === null) interimStart.current = elapsedRef.current;
       interimTranscript.current = nextInterim;
       setInterim(nextInterim);
     };
@@ -526,12 +616,12 @@ export default function Home() {
         const type = recorder.mimeType || "audio/webm";
         const name = (meetingTitle.trim() || "meeting").replace(/[\\/:*?"<>|]/g, "-");
         const recorded = new File([new Blob(chunks.current, { type })], `${name}.${fileExtension(type)}`, { type });
-        setFile(recorded);
         stream.getTracks().forEach((track) => track.stop());
         if (shouldSave.current) window.setTimeout(() => saveRef.current(finalTranscript.current, recorded), 500);
       };
       recorder.start();
       mediaRecorder.current = recorder;
+      elapsedRef.current = 0;
       setElapsed(0);
       setRecording(true);
       setPaused(false);
@@ -548,7 +638,9 @@ export default function Home() {
     shouldSave.current = true;
     if (interimTranscript.current.trim()) {
       finalTranscript.current = `${finalTranscript.current} ${interimTranscript.current}`.trim();
+      segmentsRef.current.push({ start: interimStart.current ?? elapsedRef.current, text: interimTranscript.current.trim() });
       interimTranscript.current = "";
+      interimStart.current = null;
     }
     clearRecognitionRestart();
     recognition.current?.stop();
@@ -603,8 +695,27 @@ export default function Home() {
     download(new Blob([toMarkdown(meeting)], { type: "text/markdown;charset=utf-8" }), `${meeting.title.replace(/[\\/:*?"<>|]/g, "-") || "meeting"}.md`);
   }
 
+  const detailId = view === "detail" ? selectedId : "";
+  useEffect(() => {
+    if (!detailId || demo.current) return;
+    let url = "";
+    let active = true;
+    void loadAudio(detailId).then((blob) => {
+      if (!active || !blob) return;
+      url = URL.createObjectURL(blob);
+      setAudio({ id: detailId, url, blob });
+    });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [detailId]);
+
   const selected = meetings.find((meeting) => meeting.id === selectedId);
   const detail = view === "detail" ? selected : undefined;
+  const detailAudio = detail && audio?.id === detail.id ? audio : null;
+  const draft = detail && editing?.id === detail.id ? editing.draft : null;
+  const visibleMeetings = meetings.filter((meeting) => matchesQuery(meeting, query));
   const syncedCount = meetings.filter((meeting) => meeting.notionState === "complete").length;
   const toast = error || notice;
   const captionLines = (interim ? [...captions, interim] : captions).slice(-3);
@@ -670,8 +781,15 @@ export default function Home() {
 
       {!detail && <main className="home">
         <div className="section-head">
-          <h1>회의 기록</h1>
-          <span className="muted">{meetings.length}개{syncedCount ? ` · Notion 연동 ${syncedCount}개` : ""}</span>
+          <div className="section-title">
+            <h1>회의 기록</h1>
+            <span className="muted">{query ? `${visibleMeetings.length}/${meetings.length}개` : `${meetings.length}개`}{syncedCount ? ` · Notion 연동 ${syncedCount}개` : ""}</span>
+          </div>
+          {meetings.length > 0 && <label className="search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <span className="sr-only">회의 검색</span>
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="제목, 키워드, 원문, 담당자 검색" />
+          </label>}
         </div>
         <div className="card-grid">
           {recording && <button type="button" className="meeting-card" onClick={() => setView("focus")}>
@@ -687,7 +805,7 @@ export default function Home() {
               <span className="card-gist">눌러서 자막 화면으로 크게 보기</span>
             </div>
           </button>}
-          {meetings.map((meeting) => {
+          {visibleMeetings.map((meeting) => {
             const parts = dateParts(meeting.meetingDate);
             return <button type="button" className="meeting-card" key={meeting.id} onClick={() => openMeeting(meeting.id)}>
               <div className="card-cover">
@@ -701,6 +819,10 @@ export default function Home() {
             </button>;
           })}
         </div>
+        {meetings.length > 0 && visibleMeetings.length === 0 && <div className="empty">
+          <p>&lsquo;{query}&rsquo;에 맞는 회의가 없어요.</p>
+          <span>다른 단어로 찾아보거나 검색어를 지워 주세요.</span>
+        </div>}
         {meetings.length === 0 && !recording && <div className="empty">
           <p>아직 기록한 회의가 없어요.</p>
           <span>위에서 제목을 확인하고 마이크 버튼을 누르면 녹음이 시작돼요.</span>
@@ -715,7 +837,8 @@ export default function Home() {
           </button>
           <div className="tool-row">
             <button type="button" className="text-button" onClick={() => downloadMarkdown(detail)}>기록 다운로드</button>
-            {file && detail.id === lastRecordedId && <button type="button" className="text-button" onClick={() => download(file, file.name)}>녹음 파일</button>}
+            {detailAudio && <button type="button" className="text-button" onClick={() => download(detailAudio.blob, `${detail.title.replace(/[\\/:*?"<>|]/g, "-") || "meeting"}.${fileExtension(detailAudio.blob.type)}`)}>녹음 파일</button>}
+            {detail.transcript && detail.summary !== EMPTY_SUMMARY && <button type="button" className="text-button" onClick={() => reanalyze(detail)} disabled={detail.notionState === "syncing"}>다시 분석</button>}
             <button type="button" className="text-button" onClick={() => renameMeeting(detail.id)}>이름 수정</button>
             <button type="button" className="text-button is-danger" onClick={() => deleteMeeting(detail.id)}>삭제</button>
           </div>
@@ -728,6 +851,7 @@ export default function Home() {
             {detail.notionState === "failed" && <button type="button" className="badge is-failed" onClick={() => retrySync(detail)}>업로드 실패 · 다시 시도</button>}
           </div>
           <h1>{detail.title}</h1>
+          {(detail.keywords?.length || 0) > 0 && <div className="keyword-row">{detail.keywords?.map((keyword) => <button type="button" className="keyword" key={keyword} onClick={() => { setQuery(keyword); setView("home"); }}>#{keyword}</button>)}</div>}
           <p className="lead">{detail.notionState === "syncing" ? "Claude가 회의 원문을 읽고 요점을 정리하고 있어요. 잠시만 기다려 주세요." : hasAnalysis(detail) ? detail.summary : cardGist(detail)}</p>
         </div>
         {hasAnalysis(detail) && <>
@@ -788,17 +912,35 @@ export default function Home() {
 
       {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기">
         <button type="button" className={panel === "memo" ? "is-on" : ""} onClick={() => setPanel(panel === "memo" ? null : "memo")}>메모 {detail.notes?.length || ""}</button>
-        <button type="button" className={panel === "text" ? "is-on" : ""} onClick={() => setPanel(panel === "text" ? null : "text")}>원문</button>
+        <button type="button" className={panel === "text" ? "is-on" : ""} onClick={() => setPanel(panel === "text" ? null : "text")}>{detailAudio ? "원문·녹음" : "원문"}</button>
         {detail.notionUrl ? <a className="dock-primary" href={detail.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a> : <button type="button" className="dock-primary" onClick={() => retrySync(detail)} disabled={detail.notionState === "syncing"}>Notion에 기록</button>}
       </div>}
 
       {detail && panel && <aside className="sheet side-sheet" aria-label="상세 내용">
         <div className="sheet-head">
           <h2>{panel === "memo" ? "실시간 메모" : "회의 원문"}</h2>
-          <button type="button" className="icon-button" onClick={() => setPanel(null)} aria-label="닫기"><CloseIcon /></button>
+          <div className="sheet-actions">
+            {panel === "text" && !draft && <>
+              <button type="button" className="text-button" onClick={() => void copyTranscript(detail)}>복사</button>
+              <button type="button" className="text-button" onClick={() => setEditing({ id: detail.id, draft: transcriptDraftOf(detail) })}>편집</button>
+            </>}
+            {panel === "text" && draft && <>
+              <button type="button" className="text-button" onClick={() => setEditing(null)}>취소</button>
+              <button type="button" className="text-button is-accent" onClick={() => saveTranscript(detail, draft)}>저장</button>
+            </>}
+            <button type="button" className="icon-button" onClick={() => { setPanel(null); setEditing(null); }} aria-label="닫기"><CloseIcon /></button>
+          </div>
         </div>
         {panel === "memo" && (detail.notes?.length ? detail.notes.map((note) => <div className="sheet-item is-timed" key={note.id}><time>{formatDuration(note.elapsed)}</time><span>{note.text}</span></div>) : <p className="muted">남긴 메모가 없어요.</p>)}
-        {panel === "text" && <p className="transcript">{detail.transcript}</p>}
+        {panel === "text" && detailAudio && <audio ref={player} className="player" controls preload="metadata" src={detailAudio.url} onLoadedMetadata={(event) => fixStreamDuration(event.currentTarget)} />}
+        {panel === "text" && draft && <div className="transcript-edit">{draft.map((paragraph, index) => <label key={index}>
+          {paragraph.start >= 0 && <time>{formatDuration(paragraph.start)}</time>}
+          <textarea value={paragraph.text} rows={Math.min(12, Math.max(2, Math.ceil(paragraph.text.length / 38)))} onChange={(event) => setEditing({ id: detail.id, draft: draft.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item) })} />
+        </label>)}</div>}
+        {panel === "text" && !draft && (detail.segments?.length ? <div className="transcript-list">{paragraphsOf(detail.segments).map((paragraph, index) => <p key={index}>
+          <button type="button" className="time-link" onClick={() => seek(paragraph.start)} disabled={!detailAudio} aria-label={`${formatDuration(paragraph.start)}부터 듣기`}>{formatDuration(paragraph.start)}</button>
+          <span>{paragraph.text}</span>
+        </p>)}</div> : <p className="transcript">{detail.transcript}</p>)}
       </aside>}
 
       {recording && memoOpen && <aside className="sheet memo-sheet" aria-label="실시간 메모">

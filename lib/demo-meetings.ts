@@ -19,13 +19,23 @@ type DemoMeeting = {
   transcript: string;
   notionState: "complete";
   notionUrl: string;
+  keywords: string[];
+  segments: { start: number; text: string }[];
 };
 
 const NOTION = "https://www.notion.so/";
 
-export const DEMO_MEETINGS: DemoMeeting[] = [
+// Spread the sample sentences over the meeting so the transcript shows times.
+function timed(transcript: string, duration: number) {
+  const sentences = transcript.split(/(?<=[.?!요다죠])\s+/).filter(Boolean);
+  const step = Math.floor(duration / (sentences.length + 1));
+  return sentences.map((text, index) => ({ start: 4 + index * step, text }));
+}
+
+const MEETINGS: Omit<DemoMeeting, "segments">[] = [
   {
     id: "demo-1",
+    keywords: ["출시 범위", "온보딩", "녹음 안정성", "앱스토어 심사", "요금제 실험"],
     title: "12/15 주간 제품 회의",
     meetingDate: "2026-12-15",
     meetingTime: "10:00",
@@ -62,6 +72,7 @@ export const DEMO_MEETINGS: DemoMeeting[] = [
   },
   {
     id: "demo-2",
+    keywords: ["상세 화면", "플로팅 도크", "다크 테마", "디자인 시스템"],
     title: "12/12 디자인 리뷰",
     meetingDate: "2026-12-12",
     meetingTime: "15:00",
@@ -91,6 +102,7 @@ export const DEMO_MEETINGS: DemoMeeting[] = [
   },
   {
     id: "demo-3",
+    keywords: ["고객 인터뷰", "액션 아이템", "노션 연동", "인식 보조 용어"],
     title: "12/10 고객 인터뷰 회고",
     meetingDate: "2026-12-10",
     meetingTime: "11:00",
@@ -116,6 +128,7 @@ export const DEMO_MEETINGS: DemoMeeting[] = [
   },
   {
     id: "demo-4",
+    keywords: ["스프린트", "구조화 출력", "노션 API", "실시간 자막"],
     title: "12/08 개발 스프린트 계획",
     meetingDate: "2026-12-08",
     meetingTime: "14:00",
@@ -145,6 +158,7 @@ export const DEMO_MEETINGS: DemoMeeting[] = [
   },
   {
     id: "demo-5",
+    keywords: ["출시 캠페인", "카피", "사전 신청", "커뮤니티"],
     title: "12/03 마케팅 협업 회의",
     meetingDate: "2026-12-03",
     meetingTime: "16:30",
@@ -170,6 +184,7 @@ export const DEMO_MEETINGS: DemoMeeting[] = [
   },
   {
     id: "demo-6",
+    keywords: ["OKR", "주간 활성 사용자", "저장 성공률"],
     title: "12/01 12월 OKR 킥오프",
     meetingDate: "2026-12-01",
     meetingTime: "09:30",
@@ -194,3 +209,5 @@ export const DEMO_MEETINGS: DemoMeeting[] = [
     notionUrl: NOTION,
   },
 ];
+
+export const DEMO_MEETINGS: DemoMeeting[] = MEETINGS.map((meeting) => ({ ...meeting, segments: timed(meeting.transcript, meeting.duration) }));

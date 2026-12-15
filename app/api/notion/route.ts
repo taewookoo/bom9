@@ -21,6 +21,8 @@ type MeetingPayload = {
   workUpdates?: WorkUpdate[];
   scheduleItems?: ScheduleItem[];
   conclusion?: string;
+  keywords?: string[];
+  replacePageIds?: string[];
 };
 
 type WorkUpdate = { title: string; details: string[] };
@@ -32,6 +34,7 @@ type MeetingAnalysis = {
   decisions: string[];
   actionItems: ActionItem[];
   conclusion: string;
+  keywords: string[];
   uncertainties: string[];
 };
 type NotionProperty = { id: string; type: string };
@@ -142,6 +145,7 @@ function fallbackAnalysis(meeting: MeetingPayload): MeetingAnalysis {
     decisions: meeting.decisions || [],
     actionItems: meeting.actionItems || [],
     conclusion: summary,
+    keywords: meeting.keywords || [],
     uncertainties: meeting.uncertainties || [],
   };
 }
@@ -207,6 +211,8 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
     "각 필드에는 사람이 읽을 회의록 문장만 넣으세요. XML 태그, <parameter> 같은 도구 호출 표기, JSON, Markdown 코드 블록은 절대 넣지 마세요.",
     "날짜·담당자·기한을 알 수 없으면 빈 문자열로 두세요. '<UNKNOWN>', '미정' 같은 자리표시자를 쓰지 마세요. 날짜는 가능하면 YYYY-MM-DD로 쓰세요.",
     `회의 날짜: ${meeting.meetingDate || "미정"}${meeting.meetingTime ? ` ${meeting.meetingTime}` : ""}. 오늘·내일·차주 같은 표현은 이 날짜를 기준으로 계산하세요.`,
+    "keywords에는 회의를 다시 찾을 때 쓸 핵심 키워드 5~8개를 명사형으로 넣으세요. 예: '조직 개편', '울산 프로젝트'.",
+    "원문의 [mm:ss]는 녹음 경과 시간입니다. 분석 문장에는 넣지 마세요.",
     "제공된 record_meeting_analysis 도구를 반드시 한 번 호출해 분석 결과를 전달하세요.",
     "",
     "<recognition_vocabulary>",
@@ -239,9 +245,10 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
         input_schema: {
           type: "object",
           additionalProperties: false,
-          required: ["summary", "workUpdates", "scheduleItems", "decisions", "actionItems", "conclusion", "uncertainties"],
+          required: ["summary", "keywords", "workUpdates", "scheduleItems", "decisions", "actionItems", "conclusion", "uncertainties"],
           properties: {
             summary: { type: "string" },
+            keywords: { type: "array", items: { type: "string" } },
             workUpdates: {
               type: "array",
               items: {
@@ -311,13 +318,14 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
     decisions: stringList(parsed.decisions),
     actionItems: parsedActionItems(parsed.actionItems),
     conclusion: conclusion || summary || fallback.conclusion,
+    keywords: stringList(parsed.keywords).map((keyword) => keyword.replace(/^#/, "")).slice(0, 8),
     uncertainties: stringList(parsed.uncertainties),
   };
 }
 
 function textBlocks(content: string) {
-  const chunks = content.match(/.{1,1800}(?:\s|$)/gs) || [content];
-  return chunks.map((chunk) => paragraph(chunk.trim())).filter((block) => block.paragraph.rich_text[0]?.text.content);
+  return content.split(/\n{2,}/).flatMap((part) => part.match(/.{1,1800}(?:\s|$)/gs) || [part])
+    .map((chunk) => paragraph(chunk.trim())).filter((block) => block.paragraph.rich_text[0]?.text.content);
 }
 
 function typeProperty(source: DataSource, type: string) {
@@ -400,6 +408,7 @@ export async function POST(request: Request) {
     const meetingPage = await createPage(meetingsSourceId, pageProperties(meetingSource, record.title, meetingDateTime(record.meetingDate, record.meetingTime)), [
       paragraph(`일자: ${koreanMeetingDate(record.meetingDate)}${record.meetingTime ? ` · ${record.meetingTime}` : ""}`),
       paragraph(`주요 안건: ${record.summary}`),
+      ...(record.keywords?.length ? [paragraph(`키워드: ${record.keywords.join(", ")}`)] : []),
       heading("1. 주요 업무 현황"),
       ...workUpdateBlocks(record.workUpdates || []),
       heading("2. 주요 일정"),
@@ -418,10 +427,11 @@ export async function POST(request: Request) {
     ]);
 
     let actionCount = 0;
+    const pageIds = meetingPage.id ? [meetingPage.id] : [];
     if (record.actionItems.length && actionsSourceId) {
       try {
         const actionSource = await getDataSource(actionsSourceId);
-        await Promise.all(record.actionItems.map((item) => createPage(
+        const actionPages = await Promise.all(record.actionItems.map((item) => createPage(
           actionsSourceId,
           pageProperties(actionSource, item.task, asDate(item.dueDate)),
           [
@@ -433,14 +443,21 @@ export async function POST(request: Request) {
             paragraph("bom9 기록 ID: " + record.id),
           ],
         )));
+        pageIds.push(...actionPages.map((page) => page.id).filter((id): id is string => Boolean(id)));
         actionCount = record.actionItems.length;
       } catch {
         actionCount = 0;
       }
     }
 
+    // Re-analysis replaces the earlier pages only after the new ones exist, so a
+    // failed run never leaves the meeting without a Notion record.
+    const replaced = (meeting.replacePageIds || []).filter((id) => typeof id === "string" && /^[0-9a-f-]{32,36}$/i.test(id)).slice(0, 20);
+    await Promise.all(replaced.map((id) => notionFetch(`/pages/${id}`, { method: "PATCH", body: JSON.stringify({ in_trash: true }) }).catch(() => null)));
+
     return NextResponse.json({
       meetingUrl: meetingPage.url,
+      pageIds,
       actionCount,
       analysis: {
         summary: record.summary,
@@ -449,6 +466,7 @@ export async function POST(request: Request) {
         scheduleItems: record.scheduleItems || [],
         actionItems: record.actionItems,
         conclusion: record.conclusion || record.summary,
+        keywords: record.keywords || [],
       },
       analysisWarning: analysisWarning || undefined,
     });
