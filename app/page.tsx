@@ -1009,7 +1009,7 @@ export default function Home() {
       {welcome && tour === null && <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
         <div className="welcome-card">
           <span className="welcome-mark">bom9</span>
-          <h2 id="welcome-title">회의는 말로, 기록은 bom9이</h2>
+          <h2 id="welcome-title">회의는 말로, 기록은 bom9가 기록할게요!</h2>
           <p>녹음하면 실시간 자막이 뜨고, 끝나면 요점과 할 일이 Notion에 정리돼요. 샘플 회의로 1분 만에 둘러볼까요?</p>
           <button type="button" className="welcome-primary" onClick={startTour}>둘러보기</button>
           <button type="button" className="welcome-secondary" onClick={() => void endTour()}>바로 시작할게요</button>
