@@ -231,7 +231,7 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
     },
     body: JSON.stringify({
       model: CLAUDE_MODEL,
-      max_tokens: 4096,
+      max_tokens: 8192,
       tools: [{
         name: "record_meeting_analysis",
         description: "회의 원문을 근거로 구조화된 회의록 분석 결과를 저장합니다.",
@@ -354,11 +354,23 @@ function pageProperties(source: DataSource, title: string, date: string) {
   return properties;
 }
 
+// Notion accepts at most 100 child blocks per request, so a long transcript
+// (20,000 characters is about a dozen paragraphs on top of the analysis and
+// memo blocks) is sent with the page and then appended in batches.
+const NOTION_CHILD_LIMIT = 100;
+
 async function createPage(dataSourceId: string, properties: Record<string, unknown>, children: unknown[]) {
-  return notionFetch("/pages", {
+  const page = await notionFetch("/pages", {
     method: "POST",
-    body: JSON.stringify({ parent: { type: "data_source_id", data_source_id: dataSourceId }, properties, children }),
-  }) as Promise<{ url?: string }>;
+    body: JSON.stringify({ parent: { type: "data_source_id", data_source_id: dataSourceId }, properties, children: children.slice(0, NOTION_CHILD_LIMIT) }),
+  }) as { id?: string; url?: string };
+  for (let start = NOTION_CHILD_LIMIT; page.id && start < children.length; start += NOTION_CHILD_LIMIT) {
+    await notionFetch(`/blocks/${page.id}/children`, {
+      method: "PATCH",
+      body: JSON.stringify({ children: children.slice(start, start + NOTION_CHILD_LIMIT) }),
+    });
+  }
+  return page;
 }
 
 export async function POST(request: Request) {
