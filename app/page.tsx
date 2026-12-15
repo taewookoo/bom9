@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../lib/analysis-cleanup";
 import { DEMO_MEETINGS } from "../lib/demo-meetings";
 import { deleteAudio, loadAudio, loadMeetings, saveAudio, saveMeetings } from "../lib/store";
@@ -236,6 +236,34 @@ function toMarkdown(meeting: SavedMeeting) {
   if (meeting.notes?.length) lines.push("", "## 실시간 메모", ...meeting.notes.map((note) => "- " + formatDuration(note.elapsed) + " · " + note.text));
   lines.push("", "## 원문", transcriptOf(meeting), "");
   return lines.join("\n");
+}
+
+// The mic button's highlight follows the pointer like light on a water drop,
+// and a press sends a ripple out from where it was touched.
+function dropletPoint(event: ReactPointerEvent<HTMLButtonElement>) {
+  const box = event.currentTarget.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top, box };
+}
+
+function trackDroplet(event: ReactPointerEvent<HTMLButtonElement>) {
+  const { x, y, box } = dropletPoint(event);
+  event.currentTarget.style.setProperty("--mx", `${(x / box.width) * 100}%`);
+  event.currentTarget.style.setProperty("--my", `${(y / box.height) * 100}%`);
+}
+
+function resetDroplet(event: ReactPointerEvent<HTMLButtonElement>) {
+  event.currentTarget.style.removeProperty("--mx");
+  event.currentTarget.style.removeProperty("--my");
+}
+
+function splashDroplet(event: ReactPointerEvent<HTMLButtonElement>) {
+  const { x, y, box } = dropletPoint(event);
+  const ripple = document.createElement("span");
+  const size = Math.max(box.width, box.height) * 2;
+  ripple.className = "droplet-ripple";
+  ripple.style.cssText = `left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px`;
+  ripple.addEventListener("animationend", () => ripple.remove());
+  event.currentTarget.appendChild(ripple);
 }
 
 function MicIcon() {
@@ -871,7 +899,7 @@ export default function Home() {
         </div>}
         {meetings.length === 0 && !recording && <div className="empty">
           <p>아직 기록한 회의가 없어요.</p>
-          <span>위에서 제목을 확인하고 마이크 버튼을 누르면 녹음이 시작돼요.</span>
+          <span>아래에서 제목을 확인하고 마이크 버튼을 누르면 녹음이 시작돼요. <a className="inline-link" href="/?demo" target="_blank" rel="noreferrer">샘플 회의록 보기</a></span>
         </div>}
         <p className="footnote">데스크톱 Chrome·Edge와 모바일 Chrome에서 동작해요. 모바일은 화면을 켠 채로 사용해 주세요. 녹음 전에 참석자 모두의 동의를 받아 주세요. {!recording && <button type="button" className="inline-link" onClick={startTour}>기능 둘러보기</button>}</p>
       </main>}
@@ -953,7 +981,7 @@ export default function Home() {
             <p>고유명사를 등록하면 음성 인식과 요점 정리에 함께 참고해요.</p>
           </div>}
         </div>
-        <button type="button" className="record-button" onClick={startRecording} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
+        <button type="button" className="record-button" onClick={startRecording} onPointerMove={trackDroplet} onPointerLeave={resetDroplet} onPointerDown={splashDroplet} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
         <button type="button" className="pill-toggle" onClick={() => { setPillOpen((open) => !open); setVocabularyOpen(false); }} aria-expanded={pillOpen} aria-label={pillOpen ? "회의 설정 접기" : "회의 설정 펼치기"}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
         </button>
@@ -1012,6 +1040,7 @@ export default function Home() {
           <h2 id="welcome-title">회의는 말로, 기록은 bom9가 기록할게요!</h2>
           <p>녹음하면 실시간 자막이 뜨고, 끝나면 요점과 할 일이 Notion에 정리돼요. 샘플 회의로 1분 만에 둘러볼까요?</p>
           <button type="button" className="welcome-primary" onClick={startTour}>둘러보기</button>
+          <a className="welcome-link" href="/?demo" target="_blank" rel="noreferrer">샘플 회의록 사이트 열기 ↗</a>
           <button type="button" className="welcome-secondary" onClick={() => void endTour()}>바로 시작할게요</button>
         </div>
       </div>}

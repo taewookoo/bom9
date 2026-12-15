@@ -60,9 +60,34 @@ a { color: inherit; }
 .pill-vocab { border-right: 0; }
 .pill-vocab button { display: flex; flex-direction: column; gap: 2px; text-align: left; }
 .record-button {
+  position: relative; isolation: isolate; overflow: hidden;
   flex: none; width: 48px; height: 48px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center; color: var(--accent-ink);
+  background:
+    radial-gradient(circle at var(--mx, 34%) var(--my, 28%), rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 42%),
+    radial-gradient(circle at 72% 82%, rgba(14, 120, 74, 0.55), rgba(14, 120, 74, 0) 58%),
+    linear-gradient(155deg, #6ff0b2 0%, #3dd68c 48%, #22b673 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), inset 0 -6px 12px rgba(10, 80, 50, 0.28), 0 6px 18px rgba(61, 214, 140, 0.28);
+  transition: transform 0.18s ease, box-shadow 0.25s ease;
+  animation: droplet-breathe 3.2s ease-in-out infinite;
+}
+.record-button svg { position: relative; z-index: 1; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.35)); }
+.record-button:hover { transform: translateY(-1px) scale(1.04); }
+.record-button:active { transform: scale(0.94); }
+.record-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.record-button:disabled { animation: none; opacity: 0.5; }
+.droplet-ripple {
+  position: absolute; z-index: 0; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.18) 35%, rgba(255, 255, 255, 0) 65%);
+  transform: scale(0); animation: droplet-ripple 0.7s ease-out forwards;
+}
+@keyframes droplet-ripple { to { transform: scale(1); opacity: 0; } }
+@keyframes droplet-breathe {
+  0%, 100% { box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), inset 0 -6px 12px rgba(10, 80, 50, 0.28), 0 6px 18px rgba(61, 214, 140, 0.22), 0 0 0 0 rgba(61, 214, 140, 0.28); }
+  50% { box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), inset 0 -6px 12px rgba(10, 80, 50, 0.28), 0 6px 22px rgba(61, 214, 140, 0.34), 0 0 0 8px rgba(61, 214, 140, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .record-button, .droplet-ripple { animation: none; transition: none; }
 }
 .pill-toggle { display: none; }
 .popover {
@@ -286,6 +311,8 @@ a { color: inherit; }
 .welcome-card h2 { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.35; }
 .welcome-card p { margin: 0 0 12px; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
 .welcome-primary { height: 52px; border-radius: 16px; background: var(--accent); color: var(--accent-ink); font-size: 16px; font-weight: 700; }
+.welcome-link { display: flex; align-items: center; justify-content: center; height: 48px; border-radius: 16px; background: var(--surface-3); color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: none; }
+.welcome-link:hover { background: var(--raised); }
 .welcome-secondary { height: 44px; border-radius: 14px; font-size: 15px; color: var(--muted); }
 .welcome-secondary:hover { color: var(--ink); }
 .tour { position: fixed; z-index: 60; inset: 0; }
