@@ -160,6 +160,33 @@ function cleanAnalysisText(value: string) {
     .trim();
 }
 
+// The model sometimes writes placeholders such as "<UNKNOWN>" instead of leaving a date empty.
+function cleanDate(value: unknown) {
+  if (typeof value !== "string" || /<\s*unknown\s*>|^\s*(?:unknown|미정|없음|n\/a)\s*$/i.test(value)) return "";
+  return cleanAnalysisText(value).slice(0, 40);
+}
+
+// Without schema enforcement the model occasionally serialises later fields as
+// `<parameter name="...">` text inside the summary. Recover those fields before
+// cleanAnalysisText strips the markup, so the Notion page keeps the content.
+function recoverLeakedFields(input: Record<string, unknown>) {
+  const summary = typeof input.summary === "string" ? input.summary : "";
+  if (!summary.includes("<parameter name=")) return input;
+  const recovered: Record<string, unknown> = { ...input };
+  const pattern = /<parameter name="(\w+)">([\s\S]*?)(?=<\/parameter>|<parameter name=|$)/g;
+  for (const [, key, raw] of summary.matchAll(pattern)) {
+    const current = recovered[key];
+    if (current !== undefined && current !== "" && !(Array.isArray(current) && current.length === 0)) continue;
+    const text = raw.replace(/(?:<\/\w+>\s*)+$/, "").trim();
+    try {
+      recovered[key] = JSON.parse(text);
+    } catch {
+      recovered[key] = text;
+    }
+  }
+  return recovered;
+}
+
 function parsedActionItems(value: unknown): ActionItem[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -167,7 +194,7 @@ function parsedActionItems(value: unknown): ActionItem[] {
     .map((item) => ({
       task: typeof item.task === "string" ? cleanAnalysisText(item.task) : "",
       owner: typeof item.owner === "string" ? cleanAnalysisText(item.owner) : "",
-      dueDate: typeof item.dueDate === "string" ? cleanAnalysisText(item.dueDate) : "",
+      dueDate: cleanDate(item.dueDate),
     }))
     .filter((item) => Boolean(item.task))
     .slice(0, 12);
@@ -190,7 +217,7 @@ function parsedScheduleItems(value: unknown): ScheduleItem[] {
   return value
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
     .map((item) => ({
-      date: typeof item.date === "string" ? cleanAnalysisText(item.date) : "",
+      date: cleanDate(item.date),
       content: typeof item.content === "string" ? cleanAnalysisText(item.content) : "",
     }))
     .filter((item) => Boolean(item.content))
@@ -213,6 +240,8 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
     "회의록 문체는 간결한 한국어 음슴체로 작성하세요. 예: '테스트 완료함', '추가 확인 필요함', '차주 작성 예정임'. 존댓말 종결(습니다/합니다)은 쓰지 마세요.",
     "추측하거나 사실을 보완하지 마세요. 근거가 없는 항목은 빈 배열로 반환하세요.",
     "각 필드에는 사람이 읽을 회의록 문장만 넣으세요. XML 태그, <parameter> 같은 도구 호출 표기, JSON, Markdown 코드 블록은 절대 넣지 마세요.",
+    "날짜·담당자·기한을 알 수 없으면 빈 문자열로 두세요. '<UNKNOWN>', '미정' 같은 자리표시자를 쓰지 마세요. 날짜는 가능하면 YYYY-MM-DD로 쓰세요.",
+    `회의 날짜: ${meeting.meetingDate || "미정"}${meeting.meetingTime ? ` ${meeting.meetingTime}` : ""}. 오늘·내일·차주 같은 표현은 이 날짜를 기준으로 계산하세요.`,
     "제공된 record_meeting_analysis 도구를 반드시 한 번 호출해 분석 결과를 전달하세요.",
     "",
     "<recognition_vocabulary>",
@@ -237,10 +266,11 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
     },
     body: JSON.stringify({
       model: CLAUDE_MODEL,
-      max_tokens: 900,
+      max_tokens: 4096,
       tools: [{
         name: "record_meeting_analysis",
         description: "회의 원문을 근거로 구조화된 회의록 분석 결과를 저장합니다.",
+        strict: true,
         input_schema: {
           type: "object",
           additionalProperties: false,
@@ -295,14 +325,16 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
     }),
   });
   const body = await response.json().catch(() => null) as {
+    stop_reason?: string;
     content?: Array<{ type?: string; text?: string; input?: unknown }>;
     error?: { message?: string };
   } | null;
   if (!response.ok) throw new Error(body?.error?.message || "Claude 회의록 분석에 실패했습니다.");
+  if (body?.stop_reason === "max_tokens") throw new Error("회의가 길어 분석 결과가 중간에 잘렸습니다.");
 
   const toolInput = body?.content?.find((block) => block.type === "tool_use" && block.input && typeof block.input === "object")?.input;
   if (!toolInput || typeof toolInput !== "object") throw new Error("Claude가 회의록 분석 결과를 반환하지 않았습니다.");
-  const parsed = toolInput as Record<string, unknown>;
+  const parsed = recoverLeakedFields(toolInput as Record<string, unknown>);
   const fallback = fallbackAnalysis(meeting);
   const summary = typeof parsed.summary === "string" ? cleanAnalysisText(parsed.summary) : "";
   const conclusion = typeof parsed.conclusion === "string" ? cleanAnalysisText(parsed.conclusion) : "";
@@ -313,7 +345,7 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
     scheduleItems: parsedScheduleItems(parsed.scheduleItems),
     decisions: stringList(parsed.decisions),
     actionItems: parsedActionItems(parsed.actionItems),
-    conclusion: conclusion || fallback.conclusion,
+    conclusion: conclusion || summary || fallback.conclusion,
     uncertainties: stringList(parsed.uncertainties),
   };
 }

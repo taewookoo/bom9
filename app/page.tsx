@@ -2,11 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 
+type ActionItem = { task: string; owner: string; dueDate: string };
+type WorkUpdate = { title: string; details: string[] };
+type ScheduleItem = { date: string; content: string };
+
 type Minutes = {
   title: string;
   summary: string;
   decisions: string[];
-  actionItems: { task: string; owner: string; dueDate: string }[];
+  actionItems: ActionItem[];
   discussionPoints: string[];
 };
 
@@ -18,12 +22,18 @@ type SavedMeeting = Minutes & {
   createdAt: string;
   meetingDate: string;
   meetingTime?: string;
+  duration?: number;
   audioSize?: number;
   notes?: TimedNote[];
   vocabulary?: string[];
+  workUpdates?: WorkUpdate[];
+  scheduleItems?: ScheduleItem[];
+  conclusion?: string;
   notionState?: "syncing" | "complete" | "failed";
   notionUrl?: string;
 };
+
+type Analysis = Partial<Pick<SavedMeeting, "summary" | "decisions" | "actionItems" | "workUpdates" | "scheduleItems" | "conclusion">>;
 
 type RecognitionResultItem = {
   isFinal: boolean;
@@ -59,10 +69,16 @@ declare global {
   }
 }
 
+type View = "home" | "detail" | "focus";
+type Panel = "work" | "memo" | "text" | null;
+
 const STORAGE_KEY = "bom9-meetings";
 const VOCABULARY_KEY = "bom9-vocabulary";
 const EMPTY_MEETINGS: SavedMeeting[] = [];
-const WAVE_BARS = [18, 31, 48, 64, 42, 74, 92, 58, 36, 71, 96, 62, 38, 78, 51, 29, 16];
+const WAVE_BARS = [8, 14, 20, 12, 24, 18, 10, 22, 16, 24, 12, 18, 8, 6];
+const RAW_SUMMARY = "브라우저 실시간 음성 인식으로 생성된 회의 원문입니다.";
+const EMPTY_SUMMARY = "음성 인식 결과를 받지 못해 원문 없이 저장된 회의 기록입니다.";
+const WEEKDAYS = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
 
 function parseVocabulary(value: string) {
   return value.split(/[\n,]/).map((term) => term.trim()).filter(Boolean).slice(0, 30);
@@ -82,20 +98,17 @@ function formatDuration(seconds: number) {
   return `${minutes}:${rest}`;
 }
 
+function formatLength(seconds?: number) {
+  if (!seconds) return "";
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}시간 ${minutes % 60}분` : `${minutes}분`;
+}
+
 function fileExtension(type: string) {
   if (type.includes("mp4")) return "mp4";
   if (type.includes("ogg")) return "ogg";
   if (type.includes("wav")) return "wav";
   return "webm";
-}
-
-function formatFileSize(size?: number) {
-  if (!size) return "용량 정보 없음";
-  return size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
-}
-
-function formatMeetingDateTime(value: string) {
-  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
 function koreaDateParts(value = new Date()) {
@@ -112,6 +125,23 @@ function koreaDateParts(value = new Date()) {
   return { date: `${get("year")}-${get("month")}-${get("day")}`, time: `${get("hour")}:${get("minute")}` };
 }
 
+function dateParts(meetingDate: string) {
+  const [year, month, day] = meetingDate.split("-").map(Number);
+  if (!year || !month || !day) return null;
+  return { month, day, weekday: WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] };
+}
+
+function formatWhen(meetingDate: string, meetingTime?: string) {
+  const parts = dateParts(meetingDate);
+  if (!parts) return "날짜 미정";
+  let time = "";
+  if (meetingTime && /^\d{2}:\d{2}$/.test(meetingTime)) {
+    const [hour, minute] = meetingTime.split(":").map(Number);
+    time = ` ${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}:${String(minute).padStart(2, "0")}`;
+  }
+  return `${parts.month}월 ${parts.day}일 ${parts.weekday}${time}`;
+}
+
 function suggestedMeetingTitle(meetingDate: string, meetings: SavedMeeting[]) {
   const [, month = "", day = ""] = meetingDate.split("-");
   const sequence = meetings.filter((meeting) => meeting.meetingDate === meetingDate).length + 1;
@@ -123,11 +153,37 @@ function meetingDateTime(meetingDate: string, meetingTime: string) {
   return new Date(`${meetingDate}T${meetingTime}:00+09:00`).toISOString();
 }
 
+function hasAnalysis(meeting: SavedMeeting) {
+  return Boolean(meeting.summary) && meeting.summary !== RAW_SUMMARY && meeting.summary !== EMPTY_SUMMARY;
+}
+
+function cardGist(meeting: SavedMeeting) {
+  if (meeting.notionState === "syncing") return "요점을 정리하는 중이에요.";
+  if (hasAnalysis(meeting)) return meeting.summary;
+  return meeting.summary === EMPTY_SUMMARY ? "음성 인식 결과 없이 저장됐어요." : "원문만 저장됐어요.";
+}
+
+function workUpdatesOf(meeting: SavedMeeting): WorkUpdate[] {
+  if (meeting.workUpdates?.length) return meeting.workUpdates;
+  return meeting.discussionPoints?.length ? [{ title: "주요 논의", details: meeting.discussionPoints }] : [];
+}
+
 function toMarkdown(meeting: SavedMeeting) {
-  const notes = meeting.notes?.length
-    ? "\n\n## 실시간 메모\n" + meeting.notes.map((note) => "- " + formatDuration(note.elapsed) + " · " + note.text).join("\n")
-    : "";
-  return "# " + meeting.title + "\n\n회의일: " + (meeting.meetingDate || "미정") + "\n\n" + meeting.summary + notes + "\n\n## 원문\n" + meeting.transcript + "\n";
+  const lines = ["# " + meeting.title, "", "회의일: " + formatWhen(meeting.meetingDate, meeting.meetingTime), "", meeting.summary];
+  if (meeting.decisions?.length) lines.push("", "## 결정한 것", ...meeting.decisions.map((item) => "- " + item));
+  if (meeting.actionItems?.length) lines.push("", "## 할 일", ...meeting.actionItems.map((item) => `- [ ] ${item.task}${item.owner ? ` · ${item.owner}` : ""}${item.dueDate ? ` · ${item.dueDate}` : ""}`));
+  for (const update of workUpdatesOf(meeting)) lines.push("", "### " + update.title, ...update.details.map((item) => "- " + item));
+  if (meeting.notes?.length) lines.push("", "## 실시간 메모", ...meeting.notes.map((note) => "- " + formatDuration(note.elapsed) + " · " + note.text));
+  lines.push("", "## 원문", meeting.transcript, "");
+  return lines.join("\n");
+}
+
+function MicIcon() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>;
+}
+
+function CloseIcon() {
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>;
 }
 
 export default function Home() {
@@ -138,16 +194,20 @@ export default function Home() {
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
-  const [notionStatus, setNotionStatus] = useState("");
-  const [notionUrl, setNotionUrl] = useState("");
+  const [notice, setNotice] = useState("");
   const [meetings, setMeetings] = useState<SavedMeeting[]>(EMPTY_MEETINGS);
-  const [clock, setClock] = useState("");
   const [noteDraft, setNoteDraft] = useState("");
   const [liveNotes, setLiveNotes] = useState<TimedNote[]>([]);
-  const [transcriptDraft, setTranscriptDraft] = useState("");
+  const [captions, setCaptions] = useState<string[]>([]);
+  const [interim, setInterim] = useState("");
   const [vocabulary, setVocabulary] = useState("");
+  const [vocabularyOpen, setVocabularyOpen] = useState(false);
+  const [memoOpen, setMemoOpen] = useState(false);
+  const [view, setView] = useState<View>("home");
+  const [selectedId, setSelectedId] = useState("");
+  const [panel, setPanel] = useState<Panel>(null);
+  const [lastRecordedId, setLastRecordedId] = useState("");
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const recognition = useRef<BrowserRecognition | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -160,6 +220,8 @@ export default function Home() {
   const interimTranscript = useRef("");
   const titleWasEdited = useRef(false);
   const vocabularyRef = useRef<string[]>([]);
+  const saveRef = useRef<(transcript: string, recorded: File) => void>(() => undefined);
+  const viewRef = useRef<View>("home");
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -168,23 +230,12 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const savedVocabulary = window.localStorage.getItem(VOCABULARY_KEY) || "";
-    setVocabulary(savedVocabulary);
-    vocabularyRef.current = parseVocabulary(savedVocabulary);
-  }, []);
-
-
-  useEffect(() => {
-    const updateClock = () => setClock(new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date()));
-    updateClock();
-    const clockTimer = window.setInterval(updateClock, 1000);
-    return () => window.clearInterval(clockTimer);
-  }, []);
-
-  useEffect(() => {
     function refreshMeetings() {
       const stored = getStoredMeetings();
       setMeetings(stored);
+      const savedVocabulary = window.localStorage.getItem(VOCABULARY_KEY) || "";
+      setVocabulary(savedVocabulary);
+      vocabularyRef.current = parseVocabulary(savedVocabulary);
       if (!meetingDate) {
         const now = koreaDateParts();
         setMeetingDate(now.date);
@@ -207,18 +258,29 @@ export default function Home() {
     window.dispatchEvent(new Event("bom9-storage"));
   }
 
+  function replaceMeeting(updated: SavedMeeting) {
+    persist(getStoredMeetings().map((meeting) => meeting.id === updated.id ? updated : meeting));
+  }
+
+  function openMeeting(id: string) {
+    setSelectedId(id);
+    setPanel(null);
+    setView("detail");
+  }
+
   function renameMeeting(id: string) {
     const meeting = getStoredMeetings().find((item) => item.id === id);
     if (!meeting) return;
     const nextTitle = window.prompt("회의 제목을 수정하세요.", meeting.title);
     if (nextTitle === null || !nextTitle.trim()) return;
-    persist(getStoredMeetings().map((item) => item.id === id ? { ...item, title: nextTitle.trim() } : item));
+    replaceMeeting({ ...meeting, title: nextTitle.trim() });
   }
 
   function deleteMeeting(id: string) {
     const meeting = getStoredMeetings().find((item) => item.id === id);
     if (!meeting || !window.confirm(`"${meeting.title}" 기록을 이 목록에서 삭제할까요? Notion에 등록된 회의록은 삭제되지 않습니다.`)) return;
     persist(getStoredMeetings().filter((item) => item.id !== id));
+    setView("home");
   }
 
   function startTimer() {
@@ -233,11 +295,11 @@ export default function Home() {
     shouldSave.current = false;
     setFile(null);
     setError("");
-    setNotionStatus("");
-    setNotionUrl("");
+    setNotice("");
     setNoteDraft("");
     setLiveNotes([]);
-    setTranscriptDraft("");
+    setCaptions([]);
+    setInterim("");
     if (recognitionRestartTimer.current !== null) window.clearTimeout(recognitionRestartTimer.current);
     recognitionRestartTimer.current = null;
   }
@@ -259,69 +321,67 @@ export default function Home() {
     setLiveNotes((notes) => notes.filter((note) => note.id !== id));
   }
 
-  async function saveToNotion(transcript: string, recorded: File) {
-    if (saveStarted.current) return;
-    saveStarted.current = true;
-    const normalized = transcript.trim();
-    const hasTranscript = Boolean(normalized);
-    const transcriptForNotion = normalized || "음성 인식 결과를 받지 못했습니다. 녹음 파일은 기록을 만든 기기의 브라우저에서 내려받을 수 있습니다.";
-
-    const storedMeetings = getStoredMeetings();
-    const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, storedMeetings);
-    setMeetingTitle(title);
-    const minutes: Minutes = {
-      title,
-      summary: hasTranscript ? "브라우저 실시간 음성 인식으로 생성된 회의 원문입니다." : "음성 인식 결과를 받지 못해 원문 없이 저장된 회의 기록입니다.",
-      decisions: [],
-      actionItems: [],
-      discussionPoints: [],
-    };
-    const saved: SavedMeeting = {
-      ...minutes,
-      transcript: transcriptForNotion,
-      id: crypto.randomUUID(),
-      createdAt: meetingDateTime(meetingDate, meetingTime),
-      meetingDate,
-      meetingTime,
-      audioSize: recorded.size,
-      notes: liveNotes,
-      vocabulary: vocabularyRef.current,
-      notionState: "syncing",
-    };
-    persist([saved, ...getStoredMeetings()]);
-    setSyncing(true);
-    setNotionStatus("Notion에 원문을 기록하는 중…");
+  async function syncMeeting(saved: SavedMeeting) {
+    replaceMeeting({ ...saved, notionState: "syncing" });
     try {
       const response = await fetch("/api/notion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(saved),
       });
-      const result = (await response.json()) as {
-        error?: string;
-        meetingUrl?: string;
-        analysis?: Pick<Minutes, "summary" | "decisions" | "actionItems" | "discussionPoints">;
-        analysisWarning?: string;
-      };
+      const result = (await response.json()) as { error?: string; meetingUrl?: string; analysis?: Analysis; analysisWarning?: string };
       if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
-      const updated = { ...saved, ...result.analysis, notionState: "complete" as const, notionUrl: result.meetingUrl };
-      persist([updated, ...getStoredMeetings().filter((meeting) => meeting.id !== updated.id)]);
-      setNotionUrl(result.meetingUrl || "");
-      setNotionStatus(result.analysisWarning ? `Notion 원문은 등록됐지만 Claude 분석은 완료되지 않았습니다: ${result.analysisWarning}` : "Claude 분석 및 Notion 회의록 등록이 완료되었습니다.");
-      const now = koreaDateParts();
-      const nextMeetings = getStoredMeetings();
-      titleWasEdited.current = false;
-      setMeetingDate(now.date);
-      setMeetingTime(now.time);
-      setMeetingTitle(suggestedMeetingTitle(now.date, nextMeetings));
+      replaceMeeting({ ...saved, ...result.analysis, notionState: "complete", notionUrl: result.meetingUrl });
+      if (result.analysisWarning) setNotice(`Notion에는 기록했지만 요점 정리는 끝내지 못했어요: ${result.analysisWarning}`);
+      return true;
     } catch (reason) {
-      const updated = { ...saved, notionState: "failed" as const };
-      persist([updated, ...getStoredMeetings().filter((meeting) => meeting.id !== updated.id)]);
+      replaceMeeting({ ...saved, notionState: "failed" });
       setError(reason instanceof Error ? reason.message : "Notion 기록에 실패했습니다.");
-      setNotionStatus("");
-    } finally {
-      setSyncing(false);
+      return false;
     }
+  }
+
+  async function saveToNotion(transcript: string, recorded: File) {
+    if (saveStarted.current) return;
+    saveStarted.current = true;
+    const normalized = transcript.trim();
+    const transcriptForNotion = normalized || "음성 인식 결과를 받지 못했습니다. 녹음 파일은 기록을 만든 기기의 브라우저에서 내려받을 수 있습니다.";
+    const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, getStoredMeetings());
+    const saved: SavedMeeting = {
+      title,
+      summary: normalized ? RAW_SUMMARY : EMPTY_SUMMARY,
+      decisions: [],
+      actionItems: [],
+      discussionPoints: [],
+      transcript: transcriptForNotion,
+      id: crypto.randomUUID(),
+      createdAt: meetingDateTime(meetingDate, meetingTime),
+      meetingDate,
+      meetingTime,
+      duration: elapsed,
+      audioSize: recorded.size,
+      notes: liveNotes,
+      vocabulary: vocabularyRef.current,
+      notionState: "syncing",
+    };
+    persist([saved, ...getStoredMeetings()]);
+    setLastRecordedId(saved.id);
+    const now = koreaDateParts();
+    titleWasEdited.current = false;
+    setMeetingDate(now.date);
+    setMeetingTime(now.time);
+    setMeetingTitle(suggestedMeetingTitle(now.date, getStoredMeetings()));
+    const ok = await syncMeeting(saved);
+    if (ok && viewRef.current === "home") openMeeting(saved.id);
+  }
+  useEffect(() => {
+    viewRef.current = view;
+    saveRef.current = (transcript, recorded) => void saveToNotion(transcript, recorded);
+  });
+
+  function retrySync(meeting: SavedMeeting) {
+    setError("");
+    void syncMeeting(meeting);
   }
 
   function clearRecognitionRestart() {
@@ -331,7 +391,6 @@ export default function Home() {
 
   function restartRecognitionSoon() {
     if (!shouldListen.current || recognitionRestartTimer.current !== null) return;
-    setNotionStatus("음성 인식 연결을 다시 시작하는 중…");
     recognitionRestartTimer.current = window.setTimeout(() => {
       recognitionRestartTimer.current = null;
       if (!shouldListen.current) return;
@@ -342,7 +401,7 @@ export default function Home() {
   function startRecognition() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
-      setError("무료 실시간 음성 인식은 Chrome 또는 Edge에서 사용할 수 있습니다.");
+      setError("실시간 음성 인식은 Chrome 또는 Edge에서 사용할 수 있습니다.");
       return false;
     }
 
@@ -356,19 +415,20 @@ export default function Home() {
       instance.phrases = vocabularyRef.current.map((term) => new Phrase(term, 8));
     }
     instance.onresult = (event) => {
-      let interim = "";
+      let nextInterim = "";
       let finalChunk = "";
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
         const result = event.results[index];
         if (result.isFinal) finalChunk += result[0].transcript + " ";
-        else interim += result[0].transcript;
+        else nextInterim += result[0].transcript;
       }
-      if (finalChunk.trim()) {
-        finalTranscript.current = (finalTranscript.current + " " + finalChunk).trim();
-        setTranscriptDraft(finalTranscript.current);
+      const chunk = finalChunk.trim();
+      if (chunk) {
+        finalTranscript.current = (finalTranscript.current + " " + chunk).trim();
+        setCaptions((lines) => [...lines, chunk].slice(-3));
       }
-      interimTranscript.current = interim;
-      setNotionStatus(interim ? `듣는 중: ${interim}` : "음성을 듣는 중…");
+      interimTranscript.current = nextInterim;
+      setInterim(nextInterim);
     };
     instance.onerror = (event) => {
       const reason = event.error || "unknown";
@@ -377,9 +437,7 @@ export default function Home() {
         shouldListen.current = false;
         clearRecognitionRestart();
         setError("음성 인식 권한이 없습니다. 브라우저 설정에서 마이크 권한을 허용해 주세요.");
-        return;
       }
-      setNotionStatus("음성 인식 연결이 끊겨 복구하는 중…");
     };
     instance.onend = () => {
       if (recognition.current === instance) recognition.current = null;
@@ -397,7 +455,9 @@ export default function Home() {
   }
 
   async function startRecording() {
+    if (recording) return;
     resetRecording();
+    setVocabularyOpen(false);
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setError("이 브라우저에서는 녹음을 지원하지 않습니다. Chrome 또는 Edge에서 열어 주세요.");
       return;
@@ -421,14 +481,14 @@ export default function Home() {
         const recorded = new File([new Blob(chunks.current, { type })], `${name}.${fileExtension(type)}`, { type });
         setFile(recorded);
         stream.getTracks().forEach((track) => track.stop());
-        if (shouldSave.current) window.setTimeout(() => void saveToNotion(finalTranscript.current, recorded), 500);
+        if (shouldSave.current) window.setTimeout(() => saveRef.current(finalTranscript.current, recorded), 500);
       };
       recorder.start();
       mediaRecorder.current = recorder;
       setElapsed(0);
       setRecording(true);
       setPaused(false);
-      setNotionStatus("음성을 듣는 중…");
+      setView("home");
       startTimer();
     } catch {
       shouldListen.current = false;
@@ -441,7 +501,6 @@ export default function Home() {
     shouldSave.current = true;
     if (interimTranscript.current.trim()) {
       finalTranscript.current = `${finalTranscript.current} ${interimTranscript.current}`.trim();
-      setTranscriptDraft(finalTranscript.current);
       interimTranscript.current = "";
     }
     clearRecognitionRestart();
@@ -453,6 +512,9 @@ export default function Home() {
     timer.current = null;
     setRecording(false);
     setPaused(false);
+    setMemoOpen(false);
+    setInterim("");
+    setView("home");
   }
 
   function togglePause() {
@@ -467,7 +529,6 @@ export default function Home() {
       if (timer.current !== null) window.clearInterval(timer.current);
       timer.current = null;
       setPaused(true);
-      setNotionStatus("녹음을 일시 중단했습니다.");
       return;
     }
     if (recorder.state === "paused") {
@@ -479,129 +540,230 @@ export default function Home() {
       }
       startTimer();
       setPaused(false);
-      setNotionStatus("음성을 듣는 중…");
     }
   }
 
-  function downloadMarkdown(meeting: SavedMeeting) {
-    const blob = new Blob([toMarkdown(meeting)], { type: "text/markdown;charset=utf-8" });
+  function download(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${meeting.title.replace(/[\\/:*?"<>|]/g, "-") || "meeting"}.md`;
+    link.download = name;
     link.click();
     URL.revokeObjectURL(url);
   }
 
-  function downloadAudio() {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = file.name;
-    link.click();
-    URL.revokeObjectURL(url);
+  function downloadMarkdown(meeting: SavedMeeting) {
+    download(new Blob([toMarkdown(meeting)], { type: "text/markdown;charset=utf-8" }), `${meeting.title.replace(/[\\/:*?"<>|]/g, "-") || "meeting"}.md`);
+  }
+
+  const selected = meetings.find((meeting) => meeting.id === selectedId);
+  const detail = view === "detail" ? selected : undefined;
+  const syncedCount = meetings.filter((meeting) => meeting.notionState === "complete").length;
+  const toast = error || notice;
+  const captionLines = (interim ? [...captions, interim] : captions).slice(-3);
+
+  const memoComposer = <>
+    <ol className="memo-list">
+      {liveNotes.map((note) => <li key={note.id}>
+        <time>{formatDuration(note.elapsed)}</time><span>{note.text}</span>
+        <button type="button" onClick={() => removeLiveNote(note.id)} aria-label={`${formatDuration(note.elapsed)} 메모 삭제`}><CloseIcon /></button>
+      </li>)}
+    </ol>
+    <label className="memo-input">
+      <span className="sr-only">메모 입력</span>
+      <input value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          addLiveNote();
+        }
+      }} placeholder={`${formatDuration(elapsed)}에 메모`} />
+      <button type="button" onClick={addLiveNote} disabled={!noteDraft.trim()}>추가</button>
+    </label>
+  </>;
+
+  if (view === "focus" && recording) {
+    return (
+      <div className="app focus-view">
+        <header className="topbar">
+          <div className="brand-row">
+            <button type="button" className="ghost-link" onClick={() => setView("home")}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>회의 기록
+            </button>
+            <span className="muted">{meetingTitle}</span>
+          </div>
+          <span className={`timer-chip${paused ? " is-paused" : ""}`}><span className="live-dot" />{formatDuration(elapsed)}</span>
+        </header>
+        <main className="captions" aria-live="polite">
+          {captionLines.length === 0 && <p className="caption-now">{paused ? "일시정지했어요." : "말씀을 기다리고 있어요."}</p>}
+          {captionLines.map((line, index) => <p key={`${captionLines.length}-${index}`} className={index === captionLines.length - 1 ? "caption-now" : index === captionLines.length - 2 ? "caption-mid" : "caption-old"}>{line}</p>)}
+        </main>
+        <div className="focus-controls">
+          <button type="button" className="round-button" onClick={togglePause} aria-label={paused ? "녹음 다시 시작" : "일시정지"}>
+            {paused ? <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg> : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M9 6v12M15 6v12" /></svg>}
+          </button>
+          <button type="button" className="round-button is-stop" onClick={stopRecording} aria-label="녹음 완료"><span /></button>
+          <button type="button" className={`round-button${memoOpen ? " is-on" : ""}`} onClick={() => setMemoOpen((open) => !open)} aria-label="메모">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+          </button>
+        </div>
+        {memoOpen && <aside className="sheet focus-sheet" aria-label="실시간 메모">
+          <div className="sheet-head"><h2>메모 {liveNotes.length || ""}</h2><button type="button" className="icon-button" onClick={() => setMemoOpen(false)} aria-label="닫기"><CloseIcon /></button></div>
+          {memoComposer}
+        </aside>}
+        {toast && <div className="toast" role="alert"><span>{toast}</span><button type="button" onClick={() => { setError(""); setNotice(""); }} aria-label="닫기"><CloseIcon /></button></div>}
+      </div>
+    );
   }
 
   return (
-    <main>
-      <header className="hero">
-        <div>
-          <p className="eyebrow">BOM9 / RECORDS</p>
-          <h1>기록하라, 구심점!</h1>
-        </div>
-        <time className="current-clock" aria-label="현재 시각">{clock}</time>
+    <div className="app">
+      <header className="topbar">
+        <button type="button" className="wordmark" onClick={() => setView("home")}>bom9</button>
+        {view === "home" ? <div className="setup-pill">
+          <label className="pill-field">
+            <span>회의</span>
+            <input value={meetingTitle} onChange={(event) => { titleWasEdited.current = Boolean(event.target.value.trim()); setMeetingTitle(event.target.value); }} placeholder="회의 제목" />
+          </label>
+          <div className="pill-field">
+            <span>일시</span>
+            <div className="pill-datetime">
+              <input type="date" aria-label="회의 날짜" value={meetingDate} onChange={(event) => { const next = event.target.value; setMeetingDate(next); if (!titleWasEdited.current) setMeetingTitle(suggestedMeetingTitle(next, meetings)); }} />
+              <input type="time" aria-label="회의 시간" value={meetingTime} onChange={(event) => setMeetingTime(event.target.value)} />
+            </div>
+          </div>
+          <div className="pill-field pill-vocab">
+            <button type="button" onClick={() => setVocabularyOpen((open) => !open)} aria-expanded={vocabularyOpen}>
+              <span>인식 용어</span>
+              <em>{parseVocabulary(vocabulary).length ? `${parseVocabulary(vocabulary)[0]}${parseVocabulary(vocabulary).length > 1 ? ` 외 ${parseVocabulary(vocabulary).length - 1}개` : ""}` : "추가하기"}</em>
+            </button>
+            {vocabularyOpen && <div className="popover">
+              <label>
+                <strong>인식 보조 용어</strong>
+                <textarea value={vocabulary} onChange={(event) => updateVocabulary(event.target.value)} rows={3} placeholder="예: 구심점, 화웨이, 홍길동 (쉼표로 구분)" />
+              </label>
+              <p>고유명사를 등록하면 음성 인식과 요점 정리에 함께 참고해요.</p>
+            </div>}
+          </div>
+          <button type="button" className="record-button" onClick={startRecording} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
+        </div> : <div />}
+        <span className="topbar-end" />
       </header>
 
-      <div className="studio-layout">
-        <div className="studio-main">
-          <section className="recorder" aria-label="무료 실시간 회의 녹음">
-            <div className="recorder-heading">
-              <div><p className="eyebrow">FREE LIVE TRANSCRIPT</p><h2>회의를 녹음하세요</h2></div>
-              <span className={recording ? "device-state live" : "device-state"}>{recording ? "REC" : "MIC READY"}</span>
-            </div>
-            <label className="field">
-              <span>회의 제목</span>
-              <input value={meetingTitle} onChange={(event) => { titleWasEdited.current = Boolean(event.target.value.trim()); setMeetingTitle(event.target.value); }} placeholder="12/08일 1번 회의" />
-            </label>
-            <div className="date-time-fields">
-              <label className="field date-field">
-                <span>회의 날짜</span>
-                <input type="date" value={meetingDate} onChange={(event) => { const nextDate = event.target.value; setMeetingDate(nextDate); if (!titleWasEdited.current) setMeetingTitle(suggestedMeetingTitle(nextDate, meetings)); }} />
-              </label>
-              <label className="field time-field">
-                <span>회의 시간</span>
-                <input type="time" value={meetingTime} onChange={(event) => setMeetingTime(event.target.value)} />
-              </label>
-            </div>
-            <div className="transcription-tools">
-              <label className="vocabulary-field">인식 보조 용어
-                <input value={vocabulary} onChange={(event) => updateVocabulary(event.target.value)} placeholder="예: 구심점, 화웨이, 홍길동 (쉼표로 구분)" />
-              </label>
-              <p>지원 브라우저에서는 등록한 고유명사를 인식 보정에 사용합니다. Claude 분석에도 함께 참고됩니다.</p>
-            </div>
-            <div className="recording-console">
-              {!recording ? <button className="record-orb" onClick={startRecording} type="button" aria-label="회의 녹음 시작">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="12" rx="4" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" /></svg>
-                <strong>녹음 시작</strong><span>마이크를 눌러 회의를 기록하세요</span>
-              </button> : <>
-                <div className={`recorder-deck${paused ? " is-paused" : " is-recording"}`} aria-hidden="true">
-                  <p>{paused ? "PAUSED" : `RECORDING · ${formatDuration(elapsed)}`}</p>
-                  <div className="audio-wave">{WAVE_BARS.map((height, index) => <i key={index} style={{ height: `${height}%`, animationDelay: `${index * -0.09}s` }} />)}</div>
-                </div>
-                <div className="recording-live"><span className="live-dot" /> <strong>{paused ? "일시 중단됨" : "녹음 중"}</strong></div>
-                <div className="recording-controls"><button className="pause-recording" onClick={togglePause} type="button">{paused ? "녹음 다시 시작" : "일시 중단"}</button><button className="finish-recording" onClick={stopRecording} type="button"><span /> 녹음 완료</button></div>
-              </>}
-            </div>
-            {!recording && file && <section className="transcript-editor" aria-label="최종 음성 원문">
-              <div className="live-notes-heading">
-                <div><p className="eyebrow">LIVE TRANSCRIPT</p><h3>음성 원문 보정</h3></div>
-                <span>최종 원문</span>
-              </div>
-              <textarea value={transcriptDraft || "음성 인식 결과를 받지 못했습니다."} readOnly aria-label="최종 음성 원문" rows={8} />
-              <p className="note-hint">녹음 종료 시점의 전체 음성 원문입니다. Notion 회의록에도 함께 저장됩니다.</p>
-            </section>}
-            {recording && <section className="live-notes is-ready" aria-label="실시간 메모">
-              <div className="live-notes-heading">
-                <div><p className="eyebrow">LIVE MEMO</p><h3>실시간 메모</h3></div>
-                <time>{formatDuration(elapsed)}</time>
-              </div>
-              <div className="note-composer">
-                <textarea value={noteDraft} disabled={!recording} onChange={(event) => setNoteDraft(event.target.value)} onKeyDown={(event) => {
-                  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                    event.preventDefault();
-                    addLiveNote();
-                  }
-                }} placeholder="지금 논의 중인 내용을 메모하세요." rows={3} />
-                <button type="button" onClick={addLiveNote} disabled={!recording || !noteDraft.trim()}>메모 추가</button>
-              </div>
-              <p className="note-hint">{recording ? "현재 녹음 시간에 맞춰 저장됩니다. Ctrl/⌘ + Enter로도 추가할 수 있습니다." : "녹음을 시작하면 현재 시간에 맞춰 메모를 추가할 수 있습니다."}</p>
-              {liveNotes.length > 0 && <ol className="live-note-list">
-                {liveNotes.map((note) => <li key={note.id}>
-                  <time>{formatDuration(note.elapsed)}</time><p>{note.text}</p>
-                  <button type="button" onClick={() => removeLiveNote(note.id)} aria-label={`${formatDuration(note.elapsed)} 메모 삭제`}>삭제</button>
-                </li>)}
-              </ol>}
-            </section>}
-            {file && <div className="file-name">최근 녹음: {file.name} · {(file.size / 1024 / 1024).toFixed(1)}MB <button className="text-button" type="button" onClick={downloadAudio}>녹음 파일 내려받기</button></div>}
-            <p className="privacy">데스크톱 Chrome·Edge와 모바일 Chrome을 지원합니다. 모바일은 Chrome 앱에서 열고 화면을 켠 상태로 사용하세요. 업로드 파일 전사는 지원하지 않습니다.</p>
-            {error && <p className="error" role="alert">{error}</p>}
-            {notionStatus && <p className="notion-status" role="status">{syncing ? "Notion에 기록하는 중…" : notionStatus} {notionUrl && <a href={notionUrl} target="_blank" rel="noreferrer">Notion에서 열기 ↗</a>}</p>}
-          </section>
+      {!detail && <main className="home">
+        <div className="section-head">
+          <h1>회의 기록</h1>
+          <span className="muted">{meetings.length}개{syncedCount ? ` · Notion 연동 ${syncedCount}개` : ""}</span>
         </div>
+        <div className="card-grid">
+          {recording && <button type="button" className="meeting-card" onClick={() => setView("focus")}>
+            <div className="card-cover is-live">
+              <span className="badge is-live"><span className="live-dot" />{paused ? "일시정지" : "녹음 중"} · {formatDuration(elapsed)}</span>
+              <div className="cover-captions">
+                {captionLines.length > 1 && <span className="cover-old">{captionLines[captionLines.length - 2]}</span>}
+                <span className="cover-now">{captionLines[captionLines.length - 1] || (paused ? "일시정지했어요." : "말씀을 기다리고 있어요.")}</span>
+              </div>
+            </div>
+            <div className="card-body">
+              <div className="card-title"><strong>{meetingTitle || "새 회의"}</strong><span>지금</span></div>
+              <span className="card-gist">눌러서 자막 화면으로 크게 보기</span>
+            </div>
+          </button>}
+          {meetings.map((meeting) => {
+            const parts = dateParts(meeting.meetingDate);
+            return <button type="button" className="meeting-card" key={meeting.id} onClick={() => openMeeting(meeting.id)}>
+              <div className="card-cover">
+                <span className={`badge is-${meeting.notionState || "none"}`}>{meeting.notionState === "complete" ? "Notion 기록됨" : meeting.notionState === "failed" ? "업로드 실패" : meeting.notionState === "syncing" ? "정리하는 중" : "미연동"}</span>
+                <div className="cover-date"><strong>{parts ? String(parts.day).padStart(2, "0") : "--"}</strong><span>{parts ? `${parts.month}월 · ${parts.weekday}` : "날짜 미정"}</span></div>
+              </div>
+              <div className="card-body">
+                <div className="card-title"><strong>{meeting.title}</strong><span>{formatLength(meeting.duration)}</span></div>
+                <span className="card-gist">{cardGist(meeting)}</span>
+              </div>
+            </button>;
+          })}
+        </div>
+        {meetings.length === 0 && !recording && <div className="empty">
+          <p>아직 기록한 회의가 없어요.</p>
+          <span>위에서 제목을 확인하고 마이크 버튼을 누르면 녹음이 시작돼요.</span>
+        </div>}
+        <p className="footnote">데스크톱 Chrome·Edge와 모바일 Chrome에서 동작해요. 모바일은 화면을 켠 채로 사용해 주세요. 녹음 전에 참석자 모두의 동의를 받아 주세요.</p>
+      </main>}
 
-        <aside className="history-sidebar" aria-label="회의 기록 이력">
-          <div className="history-heading"><div><p className="eyebrow">HISTORY</p><h2>회의 기록</h2></div><span>{meetings.length}</span></div>
-          <p className="history-description">저장한 원문과 Notion 등록 상태를 확인하세요.</p>
-          <div className="history-list">
-            {meetings.length === 0 ? <div className="history-empty"><p>아직 저장한 회의가 없습니다.</p></div> : meetings.map((meeting) => <article className="history-item" key={meeting.id}>
-              <div className="history-item-top"><div><h3>{meeting.title}</h3><p>{formatMeetingDateTime(meeting.createdAt)}</p></div><span className={`notion-badge ${meeting.notionState || "none"}`}>{meeting.notionState === "complete" ? "업로드 완료" : meeting.notionState === "failed" ? "업로드 실패" : meeting.notionState === "syncing" ? "업로드 중" : "미연동"}</span></div>
-              <div className="history-meta"><span>{formatFileSize(meeting.audioSize)}</span><span>원문 기록</span></div>
-              <div className="history-actions">{meeting.notionUrl ? <a className="text-button" href={meeting.notionUrl} target="_blank" rel="noreferrer">회의록 보기 ↗</a> : <span>회의록 링크 없음</span>}<button className="text-button" type="button" onClick={() => downloadMarkdown(meeting)}>기록 다운로드</button><button className="text-button" type="button" onClick={() => renameMeeting(meeting.id)}>이름 수정</button><button className="text-button delete-button" type="button" onClick={() => deleteMeeting(meeting.id)}>기록 삭제</button></div>
-            </article>)}
+      {detail && <main className="detail">
+        <div className="detail-tools">
+          <button type="button" className="ghost-link" onClick={() => setView("home")}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>회의 기록
+          </button>
+          <div className="tool-row">
+            <button type="button" className="text-button" onClick={() => downloadMarkdown(detail)}>기록 다운로드</button>
+            {file && detail.id === lastRecordedId && <button type="button" className="text-button" onClick={() => download(file, file.name)}>녹음 파일</button>}
+            <button type="button" className="text-button" onClick={() => renameMeeting(detail.id)}>이름 수정</button>
+            <button type="button" className="text-button is-danger" onClick={() => deleteMeeting(detail.id)}>삭제</button>
           </div>
-        </aside>
-      </div>
-    </main>
+        </div>
+        <div className="detail-head">
+          <div className="meta-row">
+            <span>{formatWhen(detail.meetingDate, detail.meetingTime)}{detail.duration ? ` · ${formatLength(detail.duration)}` : ""}</span>
+            {detail.notionState === "complete" && <span className="badge is-complete">Notion 기록됨</span>}
+            {detail.notionState === "syncing" && <span className="badge is-syncing">정리하는 중</span>}
+            {detail.notionState === "failed" && <button type="button" className="badge is-failed" onClick={() => retrySync(detail)}>업로드 실패 · 다시 시도</button>}
+          </div>
+          <h1>{detail.title}</h1>
+          <p className="lead">{detail.notionState === "syncing" ? "Claude가 회의 원문을 읽고 요점을 정리하고 있어요. 잠시만 기다려 주세요." : hasAnalysis(detail) ? detail.summary : cardGist(detail)}</p>
+        </div>
+        {(detail.decisions?.length || 0) > 0 && <section className="block">
+          <h2>결정한 것</h2>
+          <ul className="dot-list">{detail.decisions.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        </section>}
+        {(detail.actionItems?.length || 0) > 0 && <section className="block">
+          <h2>할 일 {detail.actionItems.length}</h2>
+          <div className="todo-list">{detail.actionItems.map((item, index) => <label className="todo" key={index}>
+            <input type="checkbox" />
+            <span>{item.task}</span>
+            <em>{item.owner || "담당 미정"} · {item.dueDate || "기한 없음"}</em>
+          </label>)}</div>
+        </section>}
+        {(detail.scheduleItems?.length || 0) > 0 && <section className="block">
+          <h2>다가오는 일정</h2>
+          <div className="schedule-list">{detail.scheduleItems?.map((item, index) => <div key={index}><strong>{item.date || "미정"}</strong><span>{item.content}</span></div>)}</div>
+        </section>}
+      </main>}
+
+      {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기">
+        <button type="button" className={panel === "work" ? "is-on" : ""} onClick={() => setPanel(panel === "work" ? null : "work")}>업무 현황 {workUpdatesOf(detail).length || ""}</button>
+        <button type="button" className={panel === "memo" ? "is-on" : ""} onClick={() => setPanel(panel === "memo" ? null : "memo")}>메모 {detail.notes?.length || ""}</button>
+        <button type="button" className={panel === "text" ? "is-on" : ""} onClick={() => setPanel(panel === "text" ? null : "text")}>원문</button>
+        {detail.notionUrl ? <a className="dock-primary" href={detail.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a> : <button type="button" className="dock-primary" onClick={() => retrySync(detail)} disabled={detail.notionState === "syncing"}>Notion에 기록</button>}
+      </div>}
+
+      {detail && panel && <aside className="sheet side-sheet" aria-label="상세 내용">
+        <div className="sheet-head">
+          <h2>{panel === "work" ? "주요 업무 현황" : panel === "memo" ? "실시간 메모" : "회의 원문"}</h2>
+          <button type="button" className="icon-button" onClick={() => setPanel(null)} aria-label="닫기"><CloseIcon /></button>
+        </div>
+        {panel === "work" && (workUpdatesOf(detail).length ? workUpdatesOf(detail).map((update, index) => <div className="sheet-item" key={index}>
+          <strong>{update.title}</strong>
+          <ul>{update.details.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}</ul>
+        </div>) : <p className="muted">정리된 업무 현황이 없어요.</p>)}
+        {panel === "memo" && (detail.notes?.length ? detail.notes.map((note) => <div className="sheet-item is-timed" key={note.id}><time>{formatDuration(note.elapsed)}</time><span>{note.text}</span></div>) : <p className="muted">남긴 메모가 없어요.</p>)}
+        {panel === "text" && <p className="transcript">{detail.transcript}</p>}
+      </aside>}
+
+      {recording && memoOpen && <aside className="sheet memo-sheet" aria-label="실시간 메모">
+        <div className="sheet-head"><h2>실시간 메모</h2><button type="button" className="link-button" onClick={() => setView("focus")}>자막 크게 보기</button></div>
+        {memoComposer}
+      </aside>}
+
+      {recording && <div className="dock" role="region" aria-label="녹음 컨트롤">
+        <span className="dock-status"><span className={`live-dot${paused ? " is-paused" : ""}`} />{paused ? "일시정지" : "녹음 중"}</span>
+        <span className="dock-timer">{formatDuration(elapsed)}</span>
+        <span className={`wave${paused ? " is-paused" : ""}`} aria-hidden="true">{WAVE_BARS.map((height, index) => <i key={index} style={{ height, animationDelay: `${index * -0.09}s` }} />)}</span>
+        <button type="button" className={memoOpen ? "is-on" : ""} onClick={() => setMemoOpen((open) => !open)}>메모 {liveNotes.length || ""}</button>
+        <button type="button" onClick={togglePause}>{paused ? "다시 시작" : "일시정지"}</button>
+        <button type="button" className="dock-primary" onClick={stopRecording}>완료</button>
+      </div>}
+
+      {toast && <div className="toast" role="alert"><span>{toast}</span><button type="button" onClick={() => { setError(""); setNotice(""); }} aria-label="닫기"><CloseIcon /></button></div>}
+    </div>
   );
 }
