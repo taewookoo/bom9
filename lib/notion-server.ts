@@ -5,7 +5,7 @@ export const NOTION_VERSION = "2026-12-01";
 type StatusOption = { id: string; name: string };
 type StatusGroup = { name: string; option_ids: string[] };
 export type NotionProperty = { id: string; type: string; status?: { options?: StatusOption[]; groups?: StatusGroup[] } };
-export type DataSource = { properties: Record<string, NotionProperty> };
+export type DataSource = { id?: string; parent?: unknown; properties: Record<string, NotionProperty> };
 
 export async function notionFetch(path: string, init?: RequestInit) {
   const response = await fetch(`https://api.notion.com/v1${path}`, {
@@ -52,20 +52,25 @@ export function statusProperties(source: DataSource, status: TodoStatus): Record
 }
 
 type PageProperty = { type: string; status?: { id?: string; name?: string } | null; date?: { start?: string } | null; title?: { plain_text?: string }[] };
-export type NotionPage = { id: string; url?: string; in_trash?: boolean; archived?: boolean; parent?: { type?: string; data_source_id?: string }; properties?: Record<string, PageProperty> };
+export type NotionPage = { id: string; url?: string; in_trash?: boolean; archived?: boolean; parent?: unknown; properties?: Record<string, PageProperty> };
 
-function sameId(a?: string, b?: string) {
-  return Boolean(a && b) && a!.replace(/-/g, "").toLowerCase() === b!.replace(/-/g, "").toLowerCase();
+function bare(value: string) {
+  return value.replace(/-/g, "").toLowerCase();
 }
 
 // The API routes are public, so a page id from the browser is only acted on when the
-// page sits in one of bom9's own databases; anything else the integration can reach
-// (other pages in the workspace) is left alone.
+// page sits in one of bom9's own databases. The parent object's shape has changed
+// across Notion API versions, so the check looks for the data source id anywhere in it.
+// A page's parent may name the data source or the database that holds it, so both count.
+export function sourceKeys(sourceId: string, source?: DataSource | null) {
+  const found = JSON.stringify(source?.parent || {}).match(/[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/gi) || [];
+  return [sourceId, ...found];
+}
+
 export function inSources(page: NotionPage | null | undefined, sourceIds: (string | undefined)[]) {
-  const parent = page?.parent;
-  if (!parent) return false;
-  if (parent.type === "data_source_id") return sourceIds.some((id) => sameId(id, parent.data_source_id));
-  return parent.type === "database_id";
+  if (!page?.parent) return false;
+  const parent = bare(JSON.stringify(page.parent));
+  return sourceIds.some((id) => Boolean(id) && parent.includes(bare(id!)));
 }
 
 export async function ownedPage(pageId: string, sourceIds: (string | undefined)[]) {

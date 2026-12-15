@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../../../lib/analysis-cleanup";
 import { MEETING_TYPES, meetingTypeOf } from "../../../lib/meeting-types";
-import { getDataSource, notionFetch, ownedPage, statusProperties, typeProperty, type DataSource } from "../../../lib/notion-server";
+import { getDataSource, notionFetch, ownedPage, sourceKeys, statusProperties, typeProperty, type DataSource } from "../../../lib/notion-server";
 
 export const runtime = "nodejs";
 
@@ -447,8 +447,9 @@ export async function POST(request: Request) {
     // Re-analysis replaces the earlier pages only after the new ones exist, so a
     // failed run never leaves the meeting without a Notion record.
     const replaced = (meeting.replacePageIds || []).filter((id) => typeof id === "string" && /^[0-9a-f-]{32,36}$/i.test(id)).slice(0, 20);
+    const keys = [...sourceKeys(meetingsSourceId, meetingSource), ...(actionsSourceId ? sourceKeys(actionsSourceId, await getDataSource(actionsSourceId).catch(() => null)) : [])];
     await Promise.all(replaced.map(async (id) => {
-      if (!await ownedPage(id, [meetingsSourceId, actionsSourceId])) return;
+      if (!await ownedPage(id, keys)) return;
       await notionFetch(`/pages/${id}`, { method: "PATCH", body: JSON.stringify({ in_trash: true }) }).catch(() => null);
     }));
 
