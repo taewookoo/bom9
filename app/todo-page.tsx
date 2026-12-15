@@ -97,6 +97,8 @@ export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, on
         </div>
       </div>
 
+      <p className="todo-hint">회의록에서 Action Item, to-do 체크된 사항은 자동으로 to-do 리스트에 연계됩니다.</p>
+
       <div className="todo-filters" role="tablist" aria-label="진행 상태로 보기">
         {FILTERS.map((item) => <button type="button" role="tab" aria-selected={filter === item.key} className={filter === item.key ? "is-on" : ""} key={item.key} onClick={() => setFilter(item.key)}>
           {item.label}<span>{count(item.key)}</span>
