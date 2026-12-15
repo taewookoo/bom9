@@ -47,13 +47,14 @@ type Props = {
   onCreate: () => string;
   onDelete: (id: string) => void;
   onOpenMeeting: (id: string) => void;
+  focusId?: string;
 };
 
-export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, onDelete, onOpenMeeting }: Props) {
+export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, onDelete, onOpenMeeting, focusId }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ id: string; place: "row" | "panel" } | null>(null);
-  const [openId, setOpenId] = useState("");
+  const [openId, setOpenId] = useState(focusId || "");
   const [titleDraft, setTitleDraft] = useState<{ id: string; value: string } | null>(null);
   const notesDirty = useRef("");
 

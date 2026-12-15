@@ -19,7 +19,7 @@ type DemoMeeting = {
   decisions: string[];
   discussionPoints: string[];
   conclusion: string;
-  notes: { id: string; elapsed: number; text: string }[];
+  notes: { id: string; elapsed: number; text: string; highlight?: boolean }[];
   transcript: string;
   notionState: "complete";
   notionUrl: string;
@@ -70,6 +70,7 @@ const MEETINGS: Omit<DemoMeeting, "segments">[] = [
     notes: [
       { id: "n1", elapsed: 312, text: "결제 QA는 금요일까지 마무리 가능" },
       { id: "n2", elapsed: 1185, text: "사파리 이슈, 재현 영상 공유 받기" },
+      { id: "h1", elapsed: 1520, text: "앱스토어 심사는 12월 22일 제출로 확정, 결제 QA가 금요일까지 끝나는 게 조건", highlight: true },
       { id: "n3", elapsed: 2034, text: "요금제는 2월 실험으로" },
     ],
     transcript: "이번 주는 출시 범위를 확정하는 게 제일 중요합니다. 지금 열두 개 중에 열 개가 끝났고요, 결제 쪽은 QA 2차 돌고 있는데 크리티컬은 아직 없습니다. 온보딩은 B안이 전환율이 18퍼센트 정도 더 나와서 그걸로 가는 게 맞을 것 같고요. 걱정되는 건 사파리에서 30분 넘게 녹음하면 인식이 끊기는 건데, 자동 재시작 넣고 나서는 스무 번 중에 열아홉 번은 괜찮았습니다. 이건 출시 전에 꼭 잡고 가야 할 것 같아요. 요금제 실험은 출시하고 2월에 하는 걸로 하죠.",

@@ -12,7 +12,8 @@ export type TourStep = {
 export const TOUR_STEPS: TourStep[] = [
   { target: "cards", screen: "home", title: "회의가 카드로 쌓여요", body: "녹음한 회의는 날짜, 한 줄 요점, Notion 연동 상태와 함께 카드로 정리돼요. 지금 보이는 건 샘플 회의예요." },
   { target: "search", screen: "home", title: "무엇이든 찾아요", body: "제목, 키워드, 원문, 담당자, 메모까지 한 번에 검색해요." },
-  { target: "setup", screen: "home", title: "마이크를 누르면 시작", body: "회의 유형(회의록·원온원·유저 인터뷰·세일즈·아이디어 회의)과 참석자를 고르고 마이크를 누르면 녹음과 실시간 자막이 시작돼요. 녹음 중에는 버튼이 빨간 완료 버튼으로 바뀌어요. 참석자와 인식 용어를 넣으면 이름을 더 정확하게 받아 적어요." },
+  { target: "tabs", screen: "home", title: "회의록, To-do, 달력", body: "회의에서 나온 할 일은 To-do 리스트로, 회의 날짜와 정리된 일정·마감일은 달력으로 모여요. 달력에서 캘린더에 추가를 누르면 Google·Outlook·iPhone 캘린더에 넣을 수 있어요." },
+  { target: "setup", screen: "home", title: "마이크를 누르면 시작", body: "회의 유형(회의록·원온원·유저 인터뷰·세일즈·아이디어 회의)과 참석자를 고르고 마이크를 누르면 녹음과 실시간 자막이 시작돼요. 녹음 중에는 버튼이 빨간 완료 버튼으로 바뀌고, ★ 중요를 누르면 그 순간이 표시돼 정리할 때 우선 반영돼요. 참석자와 인식 용어를 넣으면 이름을 더 정확하게 받아 적어요." },
   { target: "detail-head", screen: "detail", title: "끝나면 요점이 정리돼요", body: "녹음을 마치면 Claude가 원문을 읽고 고른 유형에 맞춰 요약과 키워드를 뽑아 Notion에 바로 기록해요. 윗줄에 유형과 참석자가 보이고, 키워드를 누르면 비슷한 회의를 찾아요." },
   { target: "tools", screen: "detail", title: "유형을 바꾸고, 내보내고", body: "같은 녹음을 다른 유형으로 다시 분석할 수 있어요. 내보내기에서 Markdown 복사, .md 파일, PDF 저장을 골라요." },
   { target: "actions", screen: "detail", title: "누가 무엇을 할지까지", body: "업무 현황, 일정, 담당자별 액션 아이템, 결론이 Notion 페이지와 같은 순서로 정리돼요. 액션 아이템은 To-do 리스트에 자동으로 들어가고, 체크하면 Notion 진행 상태도 바뀌어요." },

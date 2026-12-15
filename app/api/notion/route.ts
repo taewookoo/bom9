@@ -6,7 +6,7 @@ import { getDataSource, notionFetch, statusProperties, typeProperty, type DataSo
 export const runtime = "nodejs";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
-type TimedNote = { id: string; elapsed: number; text: string };
+type TimedNote = { id: string; elapsed: number; text: string; highlight?: boolean };
 type MeetingPayload = {
   id: string;
   title: string;
@@ -86,12 +86,12 @@ function formatElapsed(seconds: number) {
 function validNotes(notes?: TimedNote[]) {
   return (notes || [])
     .filter((note) => note && typeof note.text === "string" && note.text.trim())
-    .map((note) => ({ elapsed: typeof note.elapsed === "number" ? note.elapsed : 0, text: note.text.trim() }))
+    .map((note) => ({ elapsed: typeof note.elapsed === "number" ? note.elapsed : 0, text: note.text.trim(), highlight: note.highlight === true }))
     .slice(0, 100);
 }
 
 function noteBlocks(notes?: TimedNote[]) {
-  const items = validNotes(notes).map((note) => formatElapsed(note.elapsed) + " · " + note.text);
+  const items = validNotes(notes).map((note) => (note.highlight ? "★ 중요 " : "") + formatElapsed(note.elapsed) + " · " + note.text);
   return items.length ? bullets(items) : [paragraph("작성된 실시간 메모가 없습니다.")];
 }
 
@@ -202,7 +202,7 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
   if (!transcript || transcript.startsWith("음성 인식 결과를 받지 못했습니다.")) return fallbackAnalysis(meeting);
 
   const notes = validNotes(meeting.notes);
-  const noteContext = notes.length ? notes.map((note) => "[" + formatElapsed(note.elapsed) + "] " + note.text).join("\n") : "없음";
+  const noteContext = notes.length ? notes.map((note) => "[" + formatElapsed(note.elapsed) + "] " + (note.highlight ? "★중요 " : "") + note.text).join("\n") : "없음";
   const vocabulary = (meeting.vocabulary || []).filter((term) => typeof term === "string" && term.trim()).map((term) => term.trim()).slice(0, 30);
   const type = MEETING_TYPES[meetingTypeOf(meeting.meetingType)];
   const attendees = (meeting.attendees || []).filter((name) => typeof name === "string" && name.trim()).map((name) => name.trim()).slice(0, 20);
@@ -216,6 +216,7 @@ async function analyzeMeeting(meeting: MeetingPayload): Promise<MeetingAnalysis>
     `회의 날짜: ${meeting.meetingDate || "미정"}${meeting.meetingTime ? ` ${meeting.meetingTime}` : ""}. 오늘·내일·차주 같은 표현은 이 날짜를 기준으로 계산하세요.`,
     "keywords에는 회의를 다시 찾을 때 쓸 핵심 키워드 5~8개를 명사형으로 넣으세요. 예: '조직 개편', '울산 프로젝트'.",
     "원문의 [mm:ss]는 녹음 경과 시간입니다. 분석 문장에는 넣지 마세요.",
+    "live_notes에서 ★중요로 시작하는 항목은 참석자가 녹음 중 중요하다고 표시한 시점과 그때 오간 말입니다. 그 전후 원문 내용을 요약, 결정 사항, 액션 아이템에 빠짐없이 우선 반영하세요.",
     `회의 유형: ${type.label}. ${type.guide}`,
     attendees.length ? "참석자 이름은 <attendees>의 표기를 따르세요. 원문에서 비슷하게 잘못 인식된 이름은 이 표기로 고쳐 담당자(owner)에 쓰세요." : "",
     "제공된 record_meeting_analysis 도구를 반드시 한 번 호출해 분석 결과를 전달하세요.",

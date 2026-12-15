@@ -8,6 +8,7 @@ import { paragraphsOf, transcriptText, type Segment } from "../lib/transcript";
 import { TOUR_STEPS, Tour } from "./tour";
 import { StatusPill, TodoPage } from "./todo-page";
 import { linkMeetingTodos, newTodo, todoFor, type Todo, type TodoStatus } from "../lib/todos";
+import { CalendarPage } from "./calendar-page";
 import { MEETING_TYPES, MEETING_TYPE_KEYS, meetingTypeOf, parseNames, type MeetingType } from "../lib/meeting-types";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
@@ -22,7 +23,7 @@ type Minutes = {
   discussionPoints: string[];
 };
 
-type TimedNote = { id: string; elapsed: number; text: string };
+type TimedNote = { id: string; elapsed: number; text: string; highlight?: boolean };
 
 type SavedMeeting = Minutes & {
   id: string;
@@ -85,7 +86,7 @@ declare global {
   }
 }
 
-type View = "home" | "detail" | "focus" | "todo";
+type View = "home" | "detail" | "focus" | "todo" | "calendar";
 type Panel = "memo" | "text" | null;
 
 const VOCABULARY_KEY = "bom9-vocabulary";
@@ -269,7 +270,7 @@ function toMarkdown(meeting: SavedMeeting) {
   if (meeting.scheduleItems?.length) lines.push("", "## 2. " + schedule, ...meeting.scheduleItems.map((item) => `- ${item.date || "날짜 미정"} · ${item.content}`));
   if (meeting.actionItems?.length) lines.push("", "## 3. " + actions, ...meeting.actionItems.map((item) => `- [ ] ${item.task} · 담당: ${item.owner || "미정"}${item.dueDate ? ` · ${item.dueDate}` : ""}`));
   if (meeting.conclusion || meeting.decisions?.length) lines.push("", "## 4. " + conclusion, meeting.conclusion || "", ...(meeting.decisions || []).map((item) => "- " + item));
-  if (meeting.notes?.length) lines.push("", "## 실시간 메모", ...meeting.notes.map((note) => "- " + formatDuration(note.elapsed) + " · " + note.text));
+  if (meeting.notes?.length) lines.push("", "## 실시간 메모", ...meeting.notes.map((note) => "- " + (note.highlight ? "★ " : "") + formatDuration(note.elapsed) + " · " + note.text));
   lines.push("", "## 원문", transcriptOf(meeting), "");
   return lines.join("\n");
 }
@@ -310,6 +311,10 @@ function MicIcon() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>;
 }
 
+function StarIcon() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg>;
+}
+
 function CloseIcon() {
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>;
 }
@@ -333,6 +338,7 @@ export default function Home() {
   const [meetingType, setMeetingType] = useState<MeetingType>("minutes");
   const [attendees, setAttendees] = useState("");
   const [exportOpen, setExportOpen] = useState(false);
+  const [todoFocus, setTodoFocus] = useState("");
   const [pillOpen, setPillOpen] = useState(false);
   const [tour, setTour] = useState<number | null>(null);
   const [welcome, setWelcome] = useState(false);
@@ -507,7 +513,8 @@ export default function Home() {
     }
   }
 
-  function openTodos() {
+  function openTodos(focus = "") {
+    setTodoFocus(focus);
     setView("todo");
     setPanel(null);
     setVocabularyOpen(false);
@@ -599,6 +606,16 @@ export default function Home() {
     if (!text) return;
     setLiveNotes((notes) => [...notes, { id: crypto.randomUUID(), elapsed, text }]);
     setNoteDraft("");
+  }
+
+  // A highlight keeps the words being spoken when it was pressed, so the memo
+  // list and the analysis both know what was marked.
+  function addHighlight() {
+    const at = elapsedRef.current;
+    const recent = segmentsRef.current.filter((segment) => segment.start >= at - 20).map((segment) => segment.text);
+    const spoken = [...recent, interimTranscript.current].join(" ").replace(/\s+/g, " ").trim();
+    const text = spoken ? (spoken.length > 120 ? "…" + spoken.slice(-119) : spoken) : "중요 표시";
+    setLiveNotes((notes) => [...notes, { id: crypto.randomUUID(), elapsed: at, text, highlight: true }]);
   }
 
   function removeLiveNote(id: string) {
@@ -997,8 +1014,8 @@ export default function Home() {
 
   const memoComposer = <>
     <ol className="memo-list">
-      {liveNotes.map((note) => <li key={note.id}>
-        <time>{formatDuration(note.elapsed)}</time><span>{note.text}</span>
+      {liveNotes.map((note) => <li key={note.id} className={note.highlight ? "is-highlight" : undefined}>
+        <time>{note.highlight ? "★ " : ""}{formatDuration(note.elapsed)}</time><span>{note.text}</span>
         <button type="button" onClick={() => removeLiveNote(note.id)} aria-label={`${formatDuration(note.elapsed)} 메모 삭제`}><CloseIcon /></button>
       </li>)}
     </ol>
@@ -1035,6 +1052,7 @@ export default function Home() {
             {paused ? <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg> : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M9 6v12M15 6v12" /></svg>}
           </button>
           <button type="button" className="round-button is-stop" onClick={stopRecording} aria-label="녹음 완료"><span /></button>
+          <button type="button" className="round-button is-mark" onClick={addHighlight} aria-label="지금 중요 표시"><StarIcon /></button>
           <button type="button" className={`round-button${memoOpen ? " is-on" : ""}`} onClick={() => setMemoOpen((open) => !open)} aria-label="메모">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
           </button>
@@ -1052,13 +1070,23 @@ export default function Home() {
     <div className="app">
       <header className="topbar">
         <button type="button" className="wordmark" onClick={() => setView("home")}>bom9</button>
-        <nav className="tabs" aria-label="화면">
-          <button type="button" className={view !== "todo" ? "is-on" : ""} aria-current={view !== "todo" ? "page" : undefined} onClick={() => { setView("home"); setPanel(null); }}>회의록</button>
-          <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={openTodos}>To-do 리스트{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
+        <nav className="tabs" aria-label="화면" data-tour="tabs">
+          <button type="button" className={view !== "todo" && view !== "calendar" ? "is-on" : ""} aria-current={view !== "todo" && view !== "calendar" ? "page" : undefined} onClick={() => { setView("home"); setPanel(null); }}>회의록</button>
+          <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={() => openTodos()}>To-do 리스트{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
+          <button type="button" className={view === "calendar" ? "is-on" : ""} aria-current={view === "calendar" ? "page" : undefined} onClick={() => { setView("calendar"); setPanel(null); setVocabularyOpen(false); }}>달력</button>
         </nav>
       </header>
 
+      {view === "calendar" && loaded && <CalendarPage
+        meetings={meetings}
+        todos={todos}
+        today={koreaDateParts().date}
+        onOpenMeeting={openMeeting}
+        onOpenTodo={(id) => openTodos(id)}
+      />}
+
       {view === "todo" && loaded && <TodoPage
+        focusId={todoFocus}
         todos={todos}
         meetingTitles={Object.fromEntries(meetings.map((meeting) => [meeting.id, meeting.title]))}
         syncing={todoSyncing}
@@ -1068,7 +1096,7 @@ export default function Home() {
         onOpenMeeting={openMeeting}
       />}
 
-      {!detail && view !== "todo" && loaded && <main className="home is-ready">
+      {!detail && view !== "todo" && view !== "calendar" && loaded && <main className="home is-ready">
         <div className="section-head">
           <div className="section-title">
             <h1>회의 기록</h1>
@@ -1286,13 +1314,13 @@ export default function Home() {
             <button type="button" className="icon-button" onClick={() => { setPanel(null); setEditing(null); }} aria-label="닫기"><CloseIcon /></button>
           </div>
         </div>
-        {panel === "memo" && (detail.notes?.length ? detail.notes.map((note) => <div className="sheet-item is-timed" key={note.id}><time>{formatDuration(note.elapsed)}</time><span>{note.text}</span></div>) : <p className="muted">남긴 메모가 없어요.</p>)}
+        {panel === "memo" && (detail.notes?.length ? detail.notes.map((note) => <div className={`sheet-item is-timed${note.highlight ? " is-highlight" : ""}`} key={note.id}><time>{note.highlight ? "★ " : ""}{formatDuration(note.elapsed)}</time><span>{note.text}</span></div>) : <p className="muted">남긴 메모가 없어요.</p>)}
         {panel === "text" && detailAudio && <audio ref={player} className="player" controls preload="metadata" src={detailAudio.url} onLoadedMetadata={(event) => fixStreamDuration(event.currentTarget)} />}
         {panel === "text" && draft && <div className="transcript-edit">{draft.map((paragraph, index) => <label key={index}>
           {paragraph.start >= 0 && <time>{formatDuration(paragraph.start)}</time>}
           <textarea value={paragraph.text} rows={Math.min(12, Math.max(2, Math.ceil(paragraph.text.length / 38)))} onChange={(event) => setEditing({ id: detail.id, draft: draft.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item) })} />
         </label>)}</div>}
-        {panel === "text" && !draft && (detail.segments?.length ? <div className="transcript-list">{paragraphsOf(detail.segments).map((paragraph, index) => <p key={index}>
+        {panel === "text" && !draft && (detail.segments?.length ? <div className="transcript-list">{paragraphsOf(detail.segments).map((paragraph, index, all) => <p key={index} className={(detail.notes || []).some((note) => note.highlight && note.elapsed >= paragraph.start - 1 && note.elapsed < (all.at(index + 1)?.start ?? Infinity)) ? "is-highlight" : undefined}>
           <button type="button" className="time-link" onClick={() => seek(paragraph.start)} disabled={!detailAudio} aria-label={`${formatDuration(paragraph.start)}부터 듣기`}>{formatDuration(paragraph.start)}</button>
           <span>{paragraph.text}</span>
         </p>)}</div> : <p className="transcript">{detail.transcript}</p>)}
@@ -1307,7 +1335,8 @@ export default function Home() {
         <span className="dock-status"><span className={`live-dot${paused ? " is-paused" : ""}`} />{paused ? "일시정지" : "녹음 중"}</span>
         <span className="dock-timer">{formatDuration(elapsed)}</span>
         <span className={`wave${paused ? " is-paused" : ""}`} aria-hidden="true">{WAVE_BARS.map((height, index) => <i key={index} style={{ height, animationDelay: `${index * -0.09}s` }} />)}</span>
-        <button type="button" className={memoOpen ? "is-on" : ""} onClick={() => setMemoOpen((open) => !open)}>메모 {liveNotes.length || ""}</button>
+        <button type="button" className={memoOpen ? "is-on" : ""} onClick={() => setMemoOpen((open) => !open)}>메모 {liveNotes.filter((note) => !note.highlight).length || ""}</button>
+        <button type="button" className="dock-mark" onClick={addHighlight} aria-label="지금 중요 표시"><StarIcon />중요{liveNotes.filter((note) => note.highlight).length ? ` ${liveNotes.filter((note) => note.highlight).length}` : ""}</button>
         <button type="button" onClick={togglePause}>{paused ? "다시 시작" : "일시정지"}</button>
         <button type="button" className="dock-primary is-stop" onClick={stopRecording} aria-label="녹음 완료"><span className="stop-mark" aria-hidden="true" />완료</button>
       </div>}
