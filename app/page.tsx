@@ -297,6 +297,7 @@ export default function Home() {
   const [pillOpen, setPillOpen] = useState(false);
   const [tour, setTour] = useState<number | null>(null);
   const [welcome, setWelcome] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [memoOpen, setMemoOpen] = useState(false);
   const [view, setView] = useState<View>("home");
   const [selectedId, setSelectedId] = useState("");
@@ -341,6 +342,7 @@ export default function Home() {
       if (changed && !demo.current) void saveMeetings(repaired);
       meetingsRef.current = repaired;
       setMeetings(repaired);
+      setLoaded(true);
       if (!first) return;
       const savedVocabulary = window.localStorage.getItem(VOCABULARY_KEY) || "";
       setVocabulary(savedVocabulary);
@@ -857,7 +859,7 @@ export default function Home() {
         <button type="button" className="wordmark" onClick={() => setView("home")}>bom9</button>
       </header>
 
-      {!detail && <main className="home">
+      {!detail && loaded && <main className="home is-ready">
         <div className="section-head">
           <div className="section-title">
             <h1>회의 기록</h1>

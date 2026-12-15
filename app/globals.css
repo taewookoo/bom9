@@ -127,6 +127,11 @@ a { color: inherit; }
 .search input::placeholder { color: var(--faint); }
 .section-head h1 { margin: 0; font-size: 26px; font-weight: 700; }
 .section-head .muted { font-size: 15px; }
+/* Meetings load from IndexedDB after the first paint; the home waits for them and
+   fades in, so first-run content such as the sample card never flashes. */
+.home.is-ready { animation: home-in 0.24s ease-out; }
+@keyframes home-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .home.is-ready { animation: none; } }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; }
 .cover-old { font-size: 13px; line-height: 1.5; color: #6e8a7c; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .cover-now { font-size: 17px; line-height: 1.5; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
