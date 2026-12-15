@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../lib/analysis-cleanup";
+import { DEMO_MEETINGS } from "../lib/demo-meetings";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
 type WorkUpdate = { title: string; details: string[] };
@@ -250,6 +251,7 @@ export default function Home() {
   const finalTranscript = useRef("");
   const interimTranscript = useRef("");
   const titleWasEdited = useRef(false);
+  const demo = useRef(false);
   const vocabularyRef = useRef<string[]>([]);
   const saveRef = useRef<(transcript: string, recorded: File) => void>(() => undefined);
   const viewRef = useRef<View>("home");
@@ -262,7 +264,8 @@ export default function Home() {
 
   useEffect(() => {
     function refreshMeetings() {
-      const stored = getStoredMeetings();
+      demo.current = new URLSearchParams(window.location.search).has("demo");
+      const stored = demo.current ? DEMO_MEETINGS as SavedMeeting[] : getStoredMeetings();
       setMeetings(stored);
       const savedVocabulary = window.localStorage.getItem(VOCABULARY_KEY) || "";
       setVocabulary(savedVocabulary);
@@ -284,13 +287,21 @@ export default function Home() {
   }, [meetingDate]);
 
   function persist(next: SavedMeeting[]) {
+    if (demo.current) {
+      setMeetings(next);
+      return;
+    }
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     setMeetings(next);
     window.dispatchEvent(new Event("bom9-storage"));
   }
 
+  function currentMeetings() {
+    return demo.current ? meetings : getStoredMeetings();
+  }
+
   function replaceMeeting(updated: SavedMeeting) {
-    persist(getStoredMeetings().map((meeting) => meeting.id === updated.id ? updated : meeting));
+    persist(currentMeetings().map((meeting) => meeting.id === updated.id ? updated : meeting));
   }
 
   function openMeeting(id: string) {
@@ -300,7 +311,7 @@ export default function Home() {
   }
 
   function renameMeeting(id: string) {
-    const meeting = getStoredMeetings().find((item) => item.id === id);
+    const meeting = currentMeetings().find((item) => item.id === id);
     if (!meeting) return;
     const nextTitle = window.prompt("회의 제목을 수정하세요.", meeting.title);
     if (nextTitle === null || !nextTitle.trim()) return;
@@ -308,9 +319,9 @@ export default function Home() {
   }
 
   function deleteMeeting(id: string) {
-    const meeting = getStoredMeetings().find((item) => item.id === id);
+    const meeting = currentMeetings().find((item) => item.id === id);
     if (!meeting || !window.confirm(`"${meeting.title}" 기록을 이 목록에서 삭제할까요? Notion에 등록된 회의록은 삭제되지 않습니다.`)) return;
-    persist(getStoredMeetings().filter((item) => item.id !== id));
+    persist(currentMeetings().filter((item) => item.id !== id));
     setView("home");
   }
 
@@ -411,6 +422,7 @@ export default function Home() {
   });
 
   function retrySync(meeting: SavedMeeting) {
+    if (demo.current) return;
     setError("");
     void syncMeeting(meeting);
   }
@@ -487,6 +499,10 @@ export default function Home() {
 
   async function startRecording() {
     if (recording) return;
+    if (demo.current) {
+      setNotice("샘플 화면에서는 녹음하지 않아요. 주소에서 ?demo를 빼면 실제로 기록할 수 있어요.");
+      return;
+    }
     resetRecording();
     setVocabularyOpen(false);
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
