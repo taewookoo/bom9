@@ -134,10 +134,14 @@ a { color: inherit; }
 .detail-head h1 { margin: 0; font-size: 30px; font-weight: 700; line-height: 1.35; }
 .lead { margin: 0; font-size: 18px; line-height: 1.65; color: var(--ink-2); }
 .block { display: flex; flex-direction: column; gap: 12px; }
-.block h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--muted); }
+.block h2 { margin: 0; font-size: 20px; font-weight: 700; color: var(--ink); }
 .dot-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 17px; line-height: 1.55; }
 .dot-list li { position: relative; padding-left: 18px; }
 .dot-list li::before { content: ""; position: absolute; left: 0; top: 11px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.work-group { display: flex; flex-direction: column; gap: 10px; }
+.work-group + .work-group { margin-top: 8px; }
+.work-group h3 { margin: 0; font-size: 17px; font-weight: 700; }
+.body-text { margin: 0; font-size: 17px; line-height: 1.6; }
 .todo-list { display: flex; flex-direction: column; gap: 4px; }
 .todo { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 16px; border-radius: 16px; background: var(--surface); cursor: pointer; }
 .todo input { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }

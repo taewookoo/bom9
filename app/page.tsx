@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../lib/analysis-cleanup";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
 type WorkUpdate = { title: string; details: string[] };
@@ -70,7 +71,7 @@ declare global {
 }
 
 type View = "home" | "detail" | "focus";
-type Panel = "work" | "memo" | "text" | null;
+type Panel = "memo" | "text" | null;
 
 const STORAGE_KEY = "bom9-meetings";
 const VOCABULARY_KEY = "bom9-vocabulary";
@@ -84,9 +85,37 @@ function parseVocabulary(value: string) {
   return value.split(/[\n,]/).map((term) => term.trim()).filter(Boolean).slice(0, 30);
 }
 
+function textList(value: unknown) {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").map(cleanAnalysisText).filter(Boolean) : [];
+}
+
+// Records saved before the analysis fix keep tool markup and "<UNKNOWN>" dates in
+// localStorage; repair them on load so old meetings read like their Notion page.
+function repairMeeting(meeting: SavedMeeting): SavedMeeting {
+  const summary = meeting.summary || "";
+  const leaked = /<\/?(?:summary|parameter)\b/i.test(summary);
+  const dirtyDates = [...(meeting.scheduleItems || []).map((item) => item.date), ...(meeting.actionItems || []).map((item) => item.dueDate)]
+    .some((date) => Boolean(date) && cleanDate(date) !== date);
+  if (!leaked && !dirtyDates) return meeting;
+  const source = leaked ? recoverLeakedFields(meeting as unknown as Record<string, unknown>) : (meeting as unknown as Record<string, unknown>);
+  const objects = (value: unknown) => Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object") : [];
+  return {
+    ...meeting,
+    summary: leaked ? cleanAnalysisText(summary) : summary,
+    decisions: textList(source.decisions),
+    conclusion: typeof source.conclusion === "string" ? cleanAnalysisText(source.conclusion) : meeting.conclusion,
+    workUpdates: objects(source.workUpdates).map((item) => ({ title: cleanAnalysisText(String(item.title || "")), details: textList(item.details) })).filter((item) => item.title || item.details.length),
+    scheduleItems: objects(source.scheduleItems).map((item) => ({ date: cleanDate(item.date), content: cleanAnalysisText(String(item.content || "")) })).filter((item) => item.content),
+    actionItems: objects(source.actionItems).map((item) => ({ task: cleanAnalysisText(String(item.task || "")), owner: cleanAnalysisText(String(item.owner || "")), dueDate: cleanDate(item.dueDate) })).filter((item) => item.task),
+  };
+}
+
 function getStoredMeetings() {
   try {
-    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]") as SavedMeeting[];
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]") as SavedMeeting[];
+    const repaired = stored.map(repairMeeting);
+    if (repaired.some((meeting, index) => meeting !== stored[index])) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(repaired));
+    return repaired;
   } catch {
     return EMPTY_MEETINGS;
   }
@@ -170,9 +199,11 @@ function workUpdatesOf(meeting: SavedMeeting): WorkUpdate[] {
 
 function toMarkdown(meeting: SavedMeeting) {
   const lines = ["# " + meeting.title, "", "회의일: " + formatWhen(meeting.meetingDate, meeting.meetingTime), "", meeting.summary];
-  if (meeting.decisions?.length) lines.push("", "## 결정한 것", ...meeting.decisions.map((item) => "- " + item));
-  if (meeting.actionItems?.length) lines.push("", "## 할 일", ...meeting.actionItems.map((item) => `- [ ] ${item.task}${item.owner ? ` · ${item.owner}` : ""}${item.dueDate ? ` · ${item.dueDate}` : ""}`));
+  if (workUpdatesOf(meeting).length) lines.push("", "## 1. 주요 업무 현황");
   for (const update of workUpdatesOf(meeting)) lines.push("", "### " + update.title, ...update.details.map((item) => "- " + item));
+  if (meeting.scheduleItems?.length) lines.push("", "## 2. 주요 일정", ...meeting.scheduleItems.map((item) => `- ${item.date || "날짜 미정"} · ${item.content}`));
+  if (meeting.actionItems?.length) lines.push("", "## 3. 차주 주요 액션 아이템", ...meeting.actionItems.map((item) => `- [ ] ${item.task} · 담당: ${item.owner || "미정"}${item.dueDate ? ` · ${item.dueDate}` : ""}`));
+  if (meeting.conclusion || meeting.decisions?.length) lines.push("", "## 4. 회의 결론", meeting.conclusion || "", ...(meeting.decisions || []).map((item) => "- " + item));
   if (meeting.notes?.length) lines.push("", "## 실시간 메모", ...meeting.notes.map((note) => "- " + formatDuration(note.elapsed) + " · " + note.text));
   lines.push("", "## 원문", meeting.transcript, "");
   return lines.join("\n");
@@ -683,22 +714,32 @@ export default function Home() {
           <h1>{detail.title}</h1>
           <p className="lead">{detail.notionState === "syncing" ? "Claude가 회의 원문을 읽고 요점을 정리하고 있어요. 잠시만 기다려 주세요." : hasAnalysis(detail) ? detail.summary : cardGist(detail)}</p>
         </div>
-        {(detail.decisions?.length || 0) > 0 && <section className="block">
-          <h2>결정한 것</h2>
-          <ul className="dot-list">{detail.decisions.map((item, index) => <li key={index}>{item}</li>)}</ul>
-        </section>}
-        {(detail.actionItems?.length || 0) > 0 && <section className="block">
-          <h2>할 일 {detail.actionItems.length}</h2>
-          <div className="todo-list">{detail.actionItems.map((item, index) => <label className="todo" key={index}>
-            <input type="checkbox" />
-            <span>{item.task}</span>
-            <em>{item.owner || "담당 미정"} · {item.dueDate || "기한 없음"}</em>
-          </label>)}</div>
-        </section>}
-        {(detail.scheduleItems?.length || 0) > 0 && <section className="block">
-          <h2>다가오는 일정</h2>
-          <div className="schedule-list">{detail.scheduleItems?.map((item, index) => <div key={index}><strong>{item.date || "미정"}</strong><span>{item.content}</span></div>)}</div>
-        </section>}
+        {hasAnalysis(detail) && <>
+          <section className="block">
+            <h2>1. 주요 업무 현황</h2>
+            {workUpdatesOf(detail).length ? workUpdatesOf(detail).map((update, index) => <div className="work-group" key={index}>
+              {update.title && <h3>{update.title}</h3>}
+              <ul className="dot-list">{update.details.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}</ul>
+            </div>) : <p className="muted">기록된 주요 업무 현황이 없어요.</p>}
+          </section>
+          <section className="block">
+            <h2>2. 주요 일정</h2>
+            {(detail.scheduleItems?.length || 0) > 0 ? <div className="schedule-list">{detail.scheduleItems?.map((item, index) => <div key={index}><strong>{item.date || "날짜 미정"}</strong><span>{item.content}</span></div>)}</div> : <p className="muted">확정된 일정이 없어요.</p>}
+          </section>
+          <section className="block">
+            <h2>3. 차주 주요 액션 아이템</h2>
+            {(detail.actionItems?.length || 0) > 0 ? <div className="todo-list">{detail.actionItems.map((item, index) => <label className="todo" key={index}>
+              <input type="checkbox" />
+              <span>{item.task}</span>
+              <em>담당: {item.owner || "미정"}{item.dueDate ? ` · ${item.dueDate}` : ""}</em>
+            </label>)}</div> : <p className="muted">정해진 액션 아이템이 없어요.</p>}
+          </section>
+          <section className="block">
+            <h2>4. 회의 결론</h2>
+            <p className="body-text">{detail.conclusion && detail.conclusion !== RAW_SUMMARY ? detail.conclusion : detail.summary}</p>
+            {(detail.decisions?.length || 0) > 0 && <ul className="dot-list">{detail.decisions.map((item, index) => <li key={index}>{item}</li>)}</ul>}
+          </section>
+        </>}
       </main>}
 
       {view === "home" && !recording && <div className="setup-pill" role="region" aria-label="새 회의">
@@ -730,7 +771,6 @@ export default function Home() {
       </div>}
 
       {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기">
-        <button type="button" className={panel === "work" ? "is-on" : ""} onClick={() => setPanel(panel === "work" ? null : "work")}>업무 현황 {workUpdatesOf(detail).length || ""}</button>
         <button type="button" className={panel === "memo" ? "is-on" : ""} onClick={() => setPanel(panel === "memo" ? null : "memo")}>메모 {detail.notes?.length || ""}</button>
         <button type="button" className={panel === "text" ? "is-on" : ""} onClick={() => setPanel(panel === "text" ? null : "text")}>원문</button>
         {detail.notionUrl ? <a className="dock-primary" href={detail.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a> : <button type="button" className="dock-primary" onClick={() => retrySync(detail)} disabled={detail.notionState === "syncing"}>Notion에 기록</button>}
@@ -738,13 +778,9 @@ export default function Home() {
 
       {detail && panel && <aside className="sheet side-sheet" aria-label="상세 내용">
         <div className="sheet-head">
-          <h2>{panel === "work" ? "주요 업무 현황" : panel === "memo" ? "실시간 메모" : "회의 원문"}</h2>
+          <h2>{panel === "memo" ? "실시간 메모" : "회의 원문"}</h2>
           <button type="button" className="icon-button" onClick={() => setPanel(null)} aria-label="닫기"><CloseIcon /></button>
         </div>
-        {panel === "work" && (workUpdatesOf(detail).length ? workUpdatesOf(detail).map((update, index) => <div className="sheet-item" key={index}>
-          <strong>{update.title}</strong>
-          <ul>{update.details.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}</ul>
-        </div>) : <p className="muted">정리된 업무 현황이 없어요.</p>)}
         {panel === "memo" && (detail.notes?.length ? detail.notes.map((note) => <div className="sheet-item is-timed" key={note.id}><time>{formatDuration(note.elapsed)}</time><span>{note.text}</span></div>) : <p className="muted">남긴 메모가 없어요.</p>)}
         {panel === "text" && <p className="transcript">{detail.transcript}</p>}
       </aside>}
