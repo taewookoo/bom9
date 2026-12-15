@@ -277,3 +277,36 @@ a { color: inherit; }
   .caption-mid { font-size: 20px; }
   .caption-old { font-size: 18px; }
 }
+
+/* First-visit welcome and guided tour */
+.inline-link { padding: 0; font-size: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.welcome { position: fixed; z-index: 60; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.62); }
+.welcome-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 32px 28px 24px; border-radius: 28px; background: var(--surface); box-shadow: var(--shadow), 0 0 0 1px var(--surface-3); }
+.welcome-mark { font-size: 15px; font-weight: 700; letter-spacing: -0.04em; color: var(--accent); }
+.welcome-card h2 { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.35; }
+.welcome-card p { margin: 0 0 12px; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
+.welcome-primary { height: 52px; border-radius: 16px; background: var(--accent); color: var(--accent-ink); font-size: 16px; font-weight: 700; }
+.welcome-secondary { height: 44px; border-radius: 14px; font-size: 15px; color: var(--muted); }
+.welcome-secondary:hover { color: var(--ink); }
+.tour { position: fixed; z-index: 60; inset: 0; }
+.tour-shield { position: absolute; inset: 0; }
+.tour-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.62); }
+.tour-spot {
+  position: fixed; border-radius: 22px; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px rgba(0, 0, 0, 0.62);
+  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+.tour-card {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(440px, calc(100% - 32px));
+  display: flex; flex-direction: column; gap: 8px; padding: 22px 22px 16px; border-radius: 24px;
+  background: var(--surface-2); box-shadow: var(--shadow), 0 0 0 1px var(--line);
+}
+.tour-card.is-top { top: 24px; bottom: auto; }
+.tour-count { font-size: 13px; font-weight: 500; color: var(--accent); font-variant-numeric: tabular-nums; }
+.tour-card h2 { margin: 0; font-size: 20px; font-weight: 700; }
+.tour-card p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
+.tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.tour-actions > div { display: flex; gap: 6px; }
+.tour-skip { height: 40px; padding: 0 4px; font-size: 14px; color: var(--muted); }
+.tour-back { height: 44px; padding: 0 16px; border-radius: 14px; background: var(--surface-3); font-size: 15px; }
+.tour-next { height: 44px; padding: 0 20px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-size: 15px; font-weight: 700; }

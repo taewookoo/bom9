@@ -5,6 +5,7 @@ import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../lib/analys
 import { DEMO_MEETINGS } from "../lib/demo-meetings";
 import { deleteAudio, loadAudio, loadMeetings, saveAudio, saveMeetings } from "../lib/store";
 import { paragraphsOf, transcriptText, type Segment } from "../lib/transcript";
+import { TOUR_STEPS, Tour } from "./tour";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
 type WorkUpdate = { title: string; details: string[] };
@@ -80,6 +81,7 @@ type View = "home" | "detail" | "focus";
 type Panel = "memo" | "text" | null;
 
 const VOCABULARY_KEY = "bom9-vocabulary";
+const TOUR_KEY = "bom9-tour-done";
 const EMPTY_MEETINGS: SavedMeeting[] = [];
 const WAVE_BARS = [8, 14, 20, 12, 24, 18, 10, 22, 16, 24, 12, 18, 8, 6];
 const RAW_SUMMARY = "브라우저 실시간 음성 인식으로 생성된 회의 원문입니다.";
@@ -261,6 +263,8 @@ export default function Home() {
   const [vocabulary, setVocabulary] = useState("");
   const [vocabularyOpen, setVocabularyOpen] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
+  const [tour, setTour] = useState<number | null>(null);
+  const [welcome, setWelcome] = useState(false);
   const [memoOpen, setMemoOpen] = useState(false);
   const [view, setView] = useState<View>("home");
   const [selectedId, setSelectedId] = useState("");
@@ -313,6 +317,7 @@ export default function Home() {
       setMeetingDate(now.date);
       setMeetingTime(now.time);
       setMeetingTitle(suggestedMeetingTitle(now.date, repaired));
+      if (!demo.current && repaired.length === 0 && !window.localStorage.getItem(TOUR_KEY)) setWelcome(true);
     }
     void refreshMeetings(true);
     if (channel) channel.onmessage = () => void refreshMeetings(false);
@@ -470,6 +475,46 @@ export default function Home() {
     if (demo.current) return;
     setError("");
     void syncMeeting(meeting);
+  }
+
+  function moveTour(index: number) {
+    const step = TOUR_STEPS[index];
+    if (step.screen === "home") {
+      setView("home");
+      setPanel(null);
+      setPillOpen(step.target === "setup");
+    } else {
+      setSelectedId(DEMO_MEETINGS[0].id);
+      setEditing(null);
+      setView("detail");
+      setPanel(step.screen === "transcript" ? "text" : null);
+    }
+    setTour(index);
+  }
+
+  function startTour() {
+    if (recording) return;
+    setWelcome(false);
+    setVocabularyOpen(false);
+    setQuery("");
+    demo.current = true;
+    meetingsRef.current = DEMO_MEETINGS as SavedMeeting[];
+    setMeetings(meetingsRef.current);
+    moveTour(0);
+  }
+
+  async function endTour() {
+    window.localStorage.setItem(TOUR_KEY, "1");
+    setWelcome(false);
+    setTour(null);
+    setView("home");
+    setPanel(null);
+    setPillOpen(false);
+    demo.current = new URLSearchParams(window.location.search).has("demo");
+    if (demo.current) return;
+    const { repaired } = repairAll(await loadMeetings<SavedMeeting>());
+    meetingsRef.current = repaired;
+    setMeetings(repaired);
   }
 
   function reanalyze(meeting: SavedMeeting) {
@@ -786,7 +831,7 @@ export default function Home() {
             <h1>회의 기록</h1>
             <span className="muted">{query ? `${visibleMeetings.length}/${meetings.length}개` : `${meetings.length}개`}{syncedCount ? ` · Notion 연동 ${syncedCount}개` : ""}</span>
           </div>
-          {meetings.length > 0 && <label className="search">
+          {meetings.length > 0 && <label className="search" data-tour="search">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <span className="sr-only">회의 검색</span>
             <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="제목, 키워드, 원문, 담당자 검색" />
@@ -806,9 +851,9 @@ export default function Home() {
               <span className="card-gist">눌러서 자막 화면으로 크게 보기</span>
             </div>
           </button>}
-          {visibleMeetings.map((meeting) => {
+          {visibleMeetings.map((meeting, index) => {
             const parts = dateParts(meeting.meetingDate);
-            return <button type="button" className="meeting-card" key={meeting.id} onClick={() => openMeeting(meeting.id)}>
+            return <button type="button" className="meeting-card" key={meeting.id} onClick={() => openMeeting(meeting.id)} data-tour={index === 0 ? "cards" : undefined}>
               <div className="card-cover">
                 <span className={`badge is-${meeting.notionState || "none"}`}>{meeting.notionState === "complete" ? "Notion 기록됨" : meeting.notionState === "failed" ? "업로드 실패" : meeting.notionState === "syncing" ? "정리하는 중" : "미연동"}</span>
                 <div className="cover-date"><strong>{parts ? String(parts.day).padStart(2, "0") : "--"}</strong><span>{parts ? `${parts.month}월 · ${parts.weekday}` : "날짜 미정"}</span></div>
@@ -828,7 +873,7 @@ export default function Home() {
           <p>아직 기록한 회의가 없어요.</p>
           <span>위에서 제목을 확인하고 마이크 버튼을 누르면 녹음이 시작돼요.</span>
         </div>}
-        <p className="footnote">데스크톱 Chrome·Edge와 모바일 Chrome에서 동작해요. 모바일은 화면을 켠 채로 사용해 주세요. 녹음 전에 참석자 모두의 동의를 받아 주세요.</p>
+        <p className="footnote">데스크톱 Chrome·Edge와 모바일 Chrome에서 동작해요. 모바일은 화면을 켠 채로 사용해 주세요. 녹음 전에 참석자 모두의 동의를 받아 주세요. {!recording && <button type="button" className="inline-link" onClick={startTour}>기능 둘러보기</button>}</p>
       </main>}
 
       {detail && <main className="detail">
@@ -844,7 +889,7 @@ export default function Home() {
             <button type="button" className="text-button is-danger" onClick={() => deleteMeeting(detail.id)}>삭제</button>
           </div>
         </div>
-        <div className="detail-head">
+        <div className="detail-head" data-tour="detail-head">
           <div className="meta-row">
             <span>{formatWhen(detail.meetingDate, detail.meetingTime)}{detail.duration ? ` · ${formatLength(detail.duration)}` : ""}</span>
             {detail.notionState === "complete" && <span className="badge is-complete">Notion 기록됨</span>}
@@ -867,7 +912,7 @@ export default function Home() {
             <h2>2. 주요 일정</h2>
             {(detail.scheduleItems?.length || 0) > 0 ? <div className="schedule-list">{detail.scheduleItems?.map((item, index) => <div key={index}><strong>{item.date || "날짜 미정"}</strong><span>{item.content}</span></div>)}</div> : <p className="muted">확정된 일정이 없어요.</p>}
           </section>
-          <section className="block">
+          <section className="block" data-tour="actions">
             <h2>3. 차주 주요 액션 아이템</h2>
             {(detail.actionItems?.length || 0) > 0 ? <div className="todo-list">{detail.actionItems.map((item, index) => <label className="todo" key={index}>
               <input type="checkbox" />
@@ -883,7 +928,7 @@ export default function Home() {
         </>}
       </main>}
 
-      {view === "home" && !recording && <div className={`setup-pill${pillOpen ? "" : " is-collapsed"}`} role="region" aria-label="새 회의">
+      {view === "home" && !recording && <div className={`setup-pill${pillOpen ? "" : " is-collapsed"}`} role="region" aria-label="새 회의" data-tour="setup">
         <label className="pill-field pill-title">
           <span>회의</span>
           <input value={meetingTitle} onChange={(event) => { titleWasEdited.current = Boolean(event.target.value.trim()); setMeetingTitle(event.target.value); }} placeholder="회의 제목" />
@@ -914,13 +959,13 @@ export default function Home() {
         </button>
       </div>}
 
-      {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기">
+      {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기" data-tour="dock">
         <button type="button" className={panel === "memo" ? "is-on" : ""} onClick={() => setPanel(panel === "memo" ? null : "memo")}>메모 {detail.notes?.length || ""}</button>
         <button type="button" className={panel === "text" ? "is-on" : ""} onClick={() => setPanel(panel === "text" ? null : "text")}>{detailAudio ? "원문·녹음" : "원문"}</button>
         {detail.notionUrl ? <a className="dock-primary" href={detail.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a> : <button type="button" className="dock-primary" onClick={() => retrySync(detail)} disabled={detail.notionState === "syncing"}>Notion에 기록</button>}
       </div>}
 
-      {detail && panel && <aside className="sheet side-sheet" aria-label="상세 내용">
+      {detail && panel && <aside className="sheet side-sheet" aria-label="상세 내용" data-tour="sheet">
         <div className="sheet-head">
           <h2>{panel === "memo" ? "실시간 메모" : "회의 원문"}</h2>
           <div className="sheet-actions">
@@ -960,6 +1005,18 @@ export default function Home() {
         <button type="button" onClick={togglePause}>{paused ? "다시 시작" : "일시정지"}</button>
         <button type="button" className="dock-primary" onClick={stopRecording}>완료</button>
       </div>}
+
+      {welcome && tour === null && <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+        <div className="welcome-card">
+          <span className="welcome-mark">bom9</span>
+          <h2 id="welcome-title">회의는 말로, 기록은 bom9이</h2>
+          <p>녹음하면 실시간 자막이 뜨고, 끝나면 요점과 할 일이 Notion에 정리돼요. 샘플 회의로 1분 만에 둘러볼까요?</p>
+          <button type="button" className="welcome-primary" onClick={startTour}>둘러보기</button>
+          <button type="button" className="welcome-secondary" onClick={() => void endTour()}>바로 시작할게요</button>
+        </div>
+      </div>}
+
+      {tour !== null && <Tour index={tour} onMove={moveTour} onClose={() => void endTour()} />}
 
       {toast && <div className="toast" role="alert"><span>{toast}</span><button type="button" onClick={() => { setError(""); setNotice(""); }} aria-label="닫기"><CloseIcon /></button></div>}
     </div>
