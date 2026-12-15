@@ -899,7 +899,12 @@ export default function Home() {
         </div>}
         {meetings.length === 0 && !recording && <div className="empty">
           <p>아직 기록한 회의가 없어요.</p>
-          <span>아래에서 제목을 확인하고 마이크 버튼을 누르면 녹음이 시작돼요. <a className="inline-link" href="/?demo" target="_blank" rel="noreferrer">샘플 회의록 보기</a></span>
+          <span>아래에서 제목을 확인하고 마이크 버튼을 누르면 녹음이 시작돼요.</span>
+          <a className="sample-link" href="/?demo" target="_blank" rel="noreferrer">
+            <span className="sample-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg></span>
+            <span className="sample-text"><strong>샘플 회의록 보기</strong><em>요점, 할 일, 원문이 어떻게 정리되는지 먼저 확인해 보세요</em></span>
+            <svg className="sample-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8" /></svg>
+          </a>
         </div>}
         <p className="footnote">데스크톱 Chrome·Edge와 모바일 Chrome에서 동작해요. 모바일은 화면을 켠 채로 사용해 주세요. 녹음 전에 참석자 모두의 동의를 받아 주세요. {!recording && <button type="button" className="inline-link" onClick={startTour}>기능 둘러보기</button>}</p>
       </main>}
