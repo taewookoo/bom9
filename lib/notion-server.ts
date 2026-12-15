@@ -52,7 +52,26 @@ export function statusProperties(source: DataSource, status: TodoStatus): Record
 }
 
 type PageProperty = { type: string; status?: { id?: string; name?: string } | null; date?: { start?: string } | null; title?: { plain_text?: string }[] };
-export type NotionPage = { id: string; url?: string; in_trash?: boolean; archived?: boolean; properties?: Record<string, PageProperty> };
+export type NotionPage = { id: string; url?: string; in_trash?: boolean; archived?: boolean; parent?: { type?: string; data_source_id?: string }; properties?: Record<string, PageProperty> };
+
+function sameId(a?: string, b?: string) {
+  return Boolean(a && b) && a!.replace(/-/g, "").toLowerCase() === b!.replace(/-/g, "").toLowerCase();
+}
+
+// The API routes are public, so a page id from the browser is only acted on when the
+// page sits in one of bom9's own databases; anything else the integration can reach
+// (other pages in the workspace) is left alone.
+export function inSources(page: NotionPage | null | undefined, sourceIds: (string | undefined)[]) {
+  const parent = page?.parent;
+  if (!parent) return false;
+  if (parent.type === "data_source_id") return sourceIds.some((id) => sameId(id, parent.data_source_id));
+  return parent.type === "database_id";
+}
+
+export async function ownedPage(pageId: string, sourceIds: (string | undefined)[]) {
+  const page = await (notionFetch(`/pages/${pageId}`) as Promise<NotionPage>).catch(() => null);
+  return inSources(page, sourceIds) ? page : null;
+}
 
 export function pageStatus(source: DataSource, page: NotionPage): TodoStatus | undefined {
   const value = Object.values(page.properties || {}).find((property) => property.type === "status")?.status;

@@ -373,6 +373,7 @@ export default function Home() {
   const player = useRef<HTMLAudioElement | null>(null);
   const vocabularyRef = useRef<string[]>([]);
   const attendeesRef = useRef<string[]>([]);
+  const todoCreates = useRef(new Map<string, Promise<unknown>>());
   const saveRef = useRef<(transcript: string, recorded: File) => void>(() => undefined);
   const viewRef = useRef<View>("home");
 
@@ -462,14 +463,24 @@ export default function Home() {
 
   // Status, title, due date and the memo go to the Notion to-do page; owner stays in bom9.
   async function pushTodo(id: string, patch: Partial<Todo>) {
+    // A second change can arrive while the first one is still creating the Notion
+    // page (title, then memo); it waits for that page instead of making another.
+    const pending = todoCreates.current.get(id);
+    if (pending) await pending.catch(() => undefined);
     const todo = todosRef.current.find((item) => item.id === id);
     if (!todo || demo.current || !todo.title.trim()) return;
     try {
-      if (todo.notionPageId) {
-        await todoRequest({ action: "update", pageId: todo.notionPageId, status: patch.status, title: patch.title, dueDate: patch.dueDate, notes: patch.notes });
+      if (!todo.notionPageId) {
+        const creating = todoRequest({ action: "create", title: todo.title, status: todo.status, dueDate: todo.dueDate, notes: todo.notes });
+        todoCreates.current.set(id, creating);
+        try {
+          const created = await creating;
+          if (created.pageId) patchTodo(id, { notionPageId: created.pageId, notionUrl: created.url });
+        } finally {
+          todoCreates.current.delete(id);
+        }
       } else {
-        const created = await todoRequest({ action: "create", title: todo.title, status: todo.status, dueDate: todo.dueDate, notes: todo.notes });
-        if (created.pageId) patchTodo(id, { notionPageId: created.pageId, notionUrl: created.url });
+        await todoRequest({ action: "update", pageId: todo.notionPageId, status: patch.status, title: patch.title, dueDate: patch.dueDate, notes: patch.notes });
       }
     } catch (reason) {
       if (reason instanceof Error && reason.message === "off") return;

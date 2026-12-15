@@ -70,6 +70,7 @@ a { color: inherit; }
 .pill-field select:focus { color: var(--ink); }
 .pill-field.pill-people input { width: 170px; }
 @media (max-width: 1360px) { .pill-field.pill-title input { width: 200px; } .pill-field.pill-people input { width: 130px; } .pill-field { padding: 0 14px; } }
+@media (min-width: 861px) and (max-width: 1120px) { .pill-field.pill-title input { width: 140px; } .pill-field.pill-people input { width: 96px; } .pill-field { padding: 0 10px; } .pill-vocab button { min-width: 110px; } .pill-datetime input[type="time"] { width: 92px; } }
 .pill-vocab { border-right: 0; }
 .pill-vocab button { display: flex; flex-direction: column; gap: 2px; min-width: 170px; text-align: left; }
 .record-button {
