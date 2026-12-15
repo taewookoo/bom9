@@ -8,6 +8,7 @@ import { paragraphsOf, transcriptText, type Segment } from "../lib/transcript";
 import { TOUR_STEPS, Tour } from "./tour";
 import { StatusPill, TodoPage } from "./todo-page";
 import { linkMeetingTodos, newTodo, todoFor, type Todo, type TodoStatus } from "../lib/todos";
+import { MEETING_TYPES, MEETING_TYPE_KEYS, meetingTypeOf, parseNames, type MeetingType } from "../lib/meeting-types";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
 type WorkUpdate = { title: string; details: string[] };
@@ -33,6 +34,8 @@ type SavedMeeting = Minutes & {
   audioSize?: number;
   notes?: TimedNote[];
   vocabulary?: string[];
+  meetingType?: MeetingType;
+  attendees?: string[];
   workUpdates?: WorkUpdate[];
   scheduleItems?: ScheduleItem[];
   conclusion?: string;
@@ -86,6 +89,8 @@ type View = "home" | "detail" | "focus" | "todo";
 type Panel = "memo" | "text" | null;
 
 const VOCABULARY_KEY = "bom9-vocabulary";
+const TYPE_KEY = "bom9-meeting-type";
+const ATTENDEES_KEY = "bom9-attendees";
 const TOUR_KEY = "bom9-tour-done";
 const EMPTY_MEETINGS: SavedMeeting[] = [];
 const WAVE_BARS = [8, 14, 20, 12, 24, 18, 10, 22, 16, 24, 12, 18, 8, 6];
@@ -249,14 +254,21 @@ function workUpdatesOf(meeting: SavedMeeting): WorkUpdate[] {
   return meeting.discussionPoints?.length ? [{ title: "주요 논의", details: meeting.discussionPoints }] : [];
 }
 
+function sectionsOf(meeting: SavedMeeting) {
+  return MEETING_TYPES[meetingTypeOf(meeting.meetingType)].sections;
+}
+
 function toMarkdown(meeting: SavedMeeting) {
-  const lines = ["# " + meeting.title, "", "회의일: " + formatWhen(meeting.meetingDate, meeting.meetingTime), "", meeting.summary];
+  const [work, schedule, actions, conclusion] = sectionsOf(meeting);
+  const lines = ["# " + meeting.title, "", "회의일: " + formatWhen(meeting.meetingDate, meeting.meetingTime), "유형: " + MEETING_TYPES[meetingTypeOf(meeting.meetingType)].label];
+  if (meeting.attendees?.length) lines.push("참석자: " + meeting.attendees.join(", "));
+  lines.push("", meeting.summary);
   if (meeting.keywords?.length) lines.push("", "키워드: " + meeting.keywords.join(", "));
-  if (workUpdatesOf(meeting).length) lines.push("", "## 1. 주요 업무 현황");
+  if (workUpdatesOf(meeting).length) lines.push("", "## 1. " + work);
   for (const update of workUpdatesOf(meeting)) lines.push("", "### " + update.title, ...update.details.map((item) => "- " + item));
-  if (meeting.scheduleItems?.length) lines.push("", "## 2. 주요 일정", ...meeting.scheduleItems.map((item) => `- ${item.date || "날짜 미정"} · ${item.content}`));
-  if (meeting.actionItems?.length) lines.push("", "## 3. 차주 주요 액션 아이템", ...meeting.actionItems.map((item) => `- [ ] ${item.task} · 담당: ${item.owner || "미정"}${item.dueDate ? ` · ${item.dueDate}` : ""}`));
-  if (meeting.conclusion || meeting.decisions?.length) lines.push("", "## 4. 회의 결론", meeting.conclusion || "", ...(meeting.decisions || []).map((item) => "- " + item));
+  if (meeting.scheduleItems?.length) lines.push("", "## 2. " + schedule, ...meeting.scheduleItems.map((item) => `- ${item.date || "날짜 미정"} · ${item.content}`));
+  if (meeting.actionItems?.length) lines.push("", "## 3. " + actions, ...meeting.actionItems.map((item) => `- [ ] ${item.task} · 담당: ${item.owner || "미정"}${item.dueDate ? ` · ${item.dueDate}` : ""}`));
+  if (meeting.conclusion || meeting.decisions?.length) lines.push("", "## 4. " + conclusion, meeting.conclusion || "", ...(meeting.decisions || []).map((item) => "- " + item));
   if (meeting.notes?.length) lines.push("", "## 실시간 메모", ...meeting.notes.map((note) => "- " + formatDuration(note.elapsed) + " · " + note.text));
   lines.push("", "## 원문", transcriptOf(meeting), "");
   return lines.join("\n");
@@ -318,6 +330,9 @@ export default function Home() {
   const [interim, setInterim] = useState("");
   const [vocabulary, setVocabulary] = useState("");
   const [vocabularyOpen, setVocabularyOpen] = useState(false);
+  const [meetingType, setMeetingType] = useState<MeetingType>("minutes");
+  const [attendees, setAttendees] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
   const [tour, setTour] = useState<number | null>(null);
   const [welcome, setWelcome] = useState(false);
@@ -351,6 +366,7 @@ export default function Home() {
   const interimStart = useRef<number | null>(null);
   const player = useRef<HTMLAudioElement | null>(null);
   const vocabularyRef = useRef<string[]>([]);
+  const attendeesRef = useRef<string[]>([]);
   const saveRef = useRef<(transcript: string, recorded: File) => void>(() => undefined);
   const viewRef = useRef<View>("home");
 
@@ -380,6 +396,10 @@ export default function Home() {
       const savedVocabulary = window.localStorage.getItem(VOCABULARY_KEY) || "";
       setVocabulary(savedVocabulary);
       vocabularyRef.current = parseVocabulary(savedVocabulary);
+      const savedAttendees = window.localStorage.getItem(ATTENDEES_KEY) || "";
+      setAttendees(savedAttendees);
+      attendeesRef.current = parseNames(savedAttendees);
+      setMeetingType(meetingTypeOf(window.localStorage.getItem(TYPE_KEY) || undefined));
       const now = koreaDateParts();
       setMeetingDate(now.date);
       setMeetingTime(now.time);
@@ -563,6 +583,17 @@ export default function Home() {
     window.localStorage.setItem(VOCABULARY_KEY, value);
   }
 
+  function updateAttendees(value: string) {
+    setAttendees(value);
+    attendeesRef.current = parseNames(value);
+    window.localStorage.setItem(ATTENDEES_KEY, value);
+  }
+
+  function updateMeetingType(value: MeetingType) {
+    setMeetingType(value);
+    window.localStorage.setItem(TYPE_KEY, value);
+  }
+
   function addLiveNote() {
     const text = noteDraft.trim();
     if (!text) return;
@@ -618,6 +649,8 @@ export default function Home() {
       audioSize: recorded.size,
       notes: liveNotes,
       vocabulary: vocabularyRef.current,
+      meetingType,
+      attendees: attendeesRef.current,
       notionState: "syncing",
     };
     persist([saved, ...currentMeetings()]);
@@ -696,6 +729,33 @@ export default function Home() {
     if (window.confirm(warning)) retrySync(meeting);
   }
 
+  function changeMeetingType(meeting: SavedMeeting, value: MeetingType) {
+    if (demo.current) {
+      setNotice("샘플 화면에서는 다시 분석하지 않아요.");
+      return;
+    }
+    const label = MEETING_TYPES[value].label;
+    const note = meeting.notionPageIds?.length ? " 이전 Notion 페이지는 휴지통으로 옮겨요." : "";
+    if (!window.confirm(`'${label}' 형식으로 다시 분석할까요?${note}`)) return;
+    setError("");
+    void syncMeeting({ ...meeting, meetingType: value });
+  }
+
+  function printMeeting() {
+    setExportOpen(false);
+    window.setTimeout(() => window.print(), 50);
+  }
+
+  async function copyMarkdown(meeting: SavedMeeting) {
+    setExportOpen(false);
+    try {
+      await navigator.clipboard.writeText(toMarkdown(meeting));
+      setNotice("회의록을 Markdown으로 복사했어요. Notion·Slack에 붙여 넣을 수 있어요.");
+    } catch {
+      setError("클립보드에 복사하지 못했어요.");
+    }
+  }
+
   function transcriptDraftOf(meeting: SavedMeeting): Segment[] {
     return meeting.segments?.length ? paragraphsOf(meeting.segments) : [{ start: -1, text: meeting.transcript }];
   }
@@ -755,8 +815,9 @@ export default function Home() {
     instance.interimResults = true;
     instance.maxAlternatives = 3;
     const Phrase = window.SpeechRecognitionPhrase;
-    if (Phrase && vocabularyRef.current.length) {
-      instance.phrases = vocabularyRef.current.map((term) => new Phrase(term, 8));
+    const phrases = [...new Set([...vocabularyRef.current, ...attendeesRef.current])];
+    if (Phrase && phrases.length) {
+      instance.phrases = phrases.map((term) => new Phrase(term, 8));
     }
     instance.onresult = (event) => {
       let nextInterim = "";
@@ -1095,7 +1156,23 @@ export default function Home() {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>회의 기록
           </button>
           <div className="tool-row">
-            <button type="button" className="text-button" onClick={() => downloadMarkdown(detail)}>기록 다운로드</button>
+            {hasAnalysis(detail) && detail.transcript && <label className="type-select">
+              <span className="sr-only">회의 유형</span>
+              <select value={meetingTypeOf(detail.meetingType)} disabled={detail.notionState === "syncing"} onChange={(event) => changeMeetingType(detail, event.target.value as MeetingType)}>
+                {MEETING_TYPE_KEYS.map((key) => <option key={key} value={key}>{MEETING_TYPES[key].label}</option>)}
+              </select>
+            </label>}
+            <span className="export">
+              <button type="button" className="text-button" onClick={() => setExportOpen((open) => !open)} aria-expanded={exportOpen}>내보내기</button>
+              {exportOpen && <>
+                <div className="menu-backdrop" onClick={() => setExportOpen(false)} />
+                <div className="export-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => void copyMarkdown(detail)}>Markdown 복사<em>Notion·Slack에 붙여 넣기</em></button>
+                  <button type="button" role="menuitem" onClick={() => { setExportOpen(false); downloadMarkdown(detail); }}>Markdown 파일<em>.md로 내려받기</em></button>
+                  <button type="button" role="menuitem" onClick={printMeeting}>PDF로 저장<em>인쇄 창에서 PDF 선택</em></button>
+                </div>
+              </>}
+            </span>
             {detailAudio && <button type="button" className="text-button" onClick={() => download(detailAudio.blob, `${detail.title.replace(/[\\/:*?"<>|]/g, "-") || "meeting"}.${fileExtension(detailAudio.blob.type)}`)}>녹음 파일</button>}
             {detail.transcript && detail.summary !== EMPTY_SUMMARY && <button type="button" className="text-button" onClick={() => reanalyze(detail)} disabled={detail.notionState === "syncing"}>다시 분석</button>}
             <button type="button" className="text-button" onClick={() => renameMeeting(detail.id)}>이름 수정</button>
@@ -1104,7 +1181,7 @@ export default function Home() {
         </div>
         <div className="detail-head" data-tour="detail-head">
           <div className="meta-row">
-            <span>{formatWhen(detail.meetingDate, detail.meetingTime)}{detail.duration ? ` · ${formatLength(detail.duration)}` : ""}</span>
+            <span>{formatWhen(detail.meetingDate, detail.meetingTime)}{detail.duration ? ` · ${formatLength(detail.duration)}` : ""} · {MEETING_TYPES[meetingTypeOf(detail.meetingType)].label}{detail.attendees?.length ? ` · ${detail.attendees.join(", ")}` : ""}</span>
             {detail.notionState === "complete" && <span className="badge is-complete">Notion 기록됨</span>}
             {detail.notionState === "syncing" && <span className="badge is-syncing">정리하는 중</span>}
             {detail.notionState === "failed" && <button type="button" className="badge is-failed" onClick={() => retrySync(detail)}>업로드 실패 · 다시 시도</button>}
@@ -1115,18 +1192,18 @@ export default function Home() {
         </div>
         {hasAnalysis(detail) && <>
           <section className="block">
-            <h2>1. 주요 업무 현황</h2>
+            <h2>1. {sectionsOf(detail)[0]}</h2>
             {workUpdatesOf(detail).length ? workUpdatesOf(detail).map((update, index) => <div className="work-group" key={index}>
               {update.title && <h3>{update.title}</h3>}
               <ul className="dot-list">{update.details.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}</ul>
             </div>) : <p className="muted">기록된 주요 업무 현황이 없어요.</p>}
           </section>
           <section className="block">
-            <h2>2. 주요 일정</h2>
+            <h2>2. {sectionsOf(detail)[1]}</h2>
             {(detail.scheduleItems?.length || 0) > 0 ? <div className="schedule-list">{detail.scheduleItems?.map((item, index) => <div key={index}><strong>{item.date || "날짜 미정"}</strong><span>{item.content}</span></div>)}</div> : <p className="muted">확정된 일정이 없어요.</p>}
           </section>
           <section className="block" data-tour="actions">
-            <h2>3. 차주 주요 액션 아이템</h2>
+            <h2>3. {sectionsOf(detail)[2]}</h2>
             {(detail.actionItems?.length || 0) > 0 ? <div className="todo-list">{detail.actionItems.map((item, index) => {
               const linkedTodo = todoFor(todos, detail.id, item.task);
               return <label className="todo" key={index}>
@@ -1137,7 +1214,7 @@ export default function Home() {
             })}</div> : <p className="muted">정해진 액션 아이템이 없어요.</p>}
           </section>
           <section className="block">
-            <h2>4. 회의 결론</h2>
+            <h2>4. {sectionsOf(detail)[3]}</h2>
             <p className="body-text">{detail.conclusion && detail.conclusion !== RAW_SUMMARY ? detail.conclusion : detail.summary}</p>
             {(detail.decisions?.length || 0) > 0 && <ul className="dot-list">{detail.decisions.map((item, index) => <li key={index}>{item}</li>)}</ul>}
           </section>
@@ -1156,6 +1233,16 @@ export default function Home() {
             <input type="time" aria-label="회의 시간" value={meetingTime} onChange={(event) => setMeetingTime(event.target.value)} />
           </div>
         </div>
+        <label className="pill-field pill-type">
+          <span>유형</span>
+          <select value={meetingType} onChange={(event) => updateMeetingType(event.target.value as MeetingType)} title={MEETING_TYPES[meetingType].hint}>
+            {MEETING_TYPE_KEYS.map((key) => <option key={key} value={key}>{MEETING_TYPES[key].label}</option>)}
+          </select>
+        </label>
+        <label className="pill-field pill-people">
+          <span>참석자</span>
+          <input value={attendees} onChange={(event) => updateAttendees(event.target.value)} placeholder="예: 김민지, 박서준" />
+        </label>
         <div className="pill-field pill-vocab">
           <button type="button" onClick={() => setVocabularyOpen((open) => !open)} aria-expanded={vocabularyOpen}>
             <span>인식 용어</span>

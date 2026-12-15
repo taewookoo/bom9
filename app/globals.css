@@ -62,6 +62,13 @@ a { color: inherit; }
 .pill-field input:focus { color: var(--ink); }
 .pill-datetime { display: flex; gap: 6px; }
 .pill-datetime input { width: auto; color-scheme: dark; }
+.pill-field select {
+  border: 0; outline: none; background: transparent; padding: 0; margin-left: -3px;
+  font: inherit; font-size: 14px; color: var(--muted); color-scheme: dark; cursor: pointer;
+}
+.pill-field select:focus { color: var(--ink); }
+.pill-field.pill-people input { width: 170px; }
+@media (max-width: 1360px) { .pill-field.pill-title input { width: 200px; } .pill-field.pill-people input { width: 130px; } .pill-field { padding: 0 14px; } }
 .pill-vocab { border-right: 0; }
 .pill-vocab button { display: flex; flex-direction: column; gap: 2px; min-width: 170px; text-align: left; }
 .record-button {
@@ -433,6 +440,20 @@ a { color: inherit; }
 .status-pill.is-doing { background: #1d2c40; color: #7db8ff; }
 .status-pill.is-done { background: var(--accent-tint); color: var(--accent); }
 .menu-backdrop { position: fixed; inset: 0; z-index: 40; }
+.type-select select {
+  height: 40px; padding: 0 12px; border: 0; border-radius: 10px; outline: none;
+  background: transparent; font: inherit; font-size: 14px; color: var(--muted); color-scheme: dark; cursor: pointer;
+}
+.type-select select:hover { background: var(--surface); color: var(--ink); }
+.export { position: relative; }
+.export-menu {
+  position: absolute; z-index: 41; top: calc(100% + 4px); right: 0; width: 230px; padding: 6px;
+  border-radius: 16px; background: var(--surface-2); box-shadow: var(--shadow), 0 0 0 1px var(--line);
+  display: flex; flex-direction: column; gap: 2px; animation: menu-in 0.14s ease-out;
+}
+.export-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 10px; font-size: 14px; color: var(--ink); text-align: left; }
+.export-menu button:hover { background: var(--surface-3); }
+.export-menu em { font-style: normal; font-size: 12px; color: var(--faint); }
 .status-menu {
   position: absolute; z-index: 41; top: calc(100% + 4px); left: 0; width: 220px; padding: 8px;
   border-radius: 16px; background: var(--surface-2); box-shadow: var(--shadow), 0 0 0 1px var(--line);
@@ -476,4 +497,17 @@ a { color: inherit; }
   .todo-due { grid-column: 2; }
   .todo-meeting { grid-column: 1 / -1; grid-row: 3; padding-top: 6px !important; }
   .todo-sheet { left: 12px; right: 12px; top: 72px; bottom: 12px; width: auto; max-width: none; }
+}
+
+@media print {
+  :root { color-scheme: light; }
+  body { background: #fff !important; color: #111 !important; }
+  .topbar, .detail-tools, .dock, .sheet, .setup-pill, .toast, .welcome, .menu-backdrop, .keyword-row { display: none !important; }
+  .app { padding: 0 !important; min-height: 0; }
+  .detail { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  .detail, .detail * { color: #111 !important; background: transparent !important; box-shadow: none !important; }
+  .detail .muted, .detail .meta-row, .detail em { color: #555 !important; }
+  .block { break-inside: avoid-page; border-color: #ddd !important; }
+  .badge { display: none !important; }
+  .todo input { accent-color: #111; }
 }
