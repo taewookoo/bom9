@@ -210,7 +210,7 @@ a { color: inherit; }
 .ghost-link { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px 0 8px; border-radius: 12px; font-size: 15px; font-weight: 500; color: var(--ink-2); }
 .ghost-link:hover { background: var(--surface); }
 .tool-row { display: flex; gap: 4px; flex-wrap: wrap; }
-.text-button { height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px; color: var(--muted); }
+.text-button { display: inline-flex; align-items: center; text-decoration: none; height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px; color: var(--muted); }
 .text-button:hover { background: var(--surface); color: var(--ink); }
 .text-button.is-danger:hover { color: var(--danger); }
 .detail-head { display: flex; flex-direction: column; gap: 10px; }
@@ -457,6 +457,9 @@ a { color: inherit; }
 .todo-props input::placeholder { color: var(--faint); }
 .todo-props .link-button { height: auto; text-align: left; }
 .todo-notes { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--surface-3); }
+.todo-sheet-foot { margin-top: auto; padding-top: 8px; display: flex; }
+.todo-delete { height: 32px; padding: 0 10px; margin-left: -10px; border-radius: 8px; font-size: 13px; color: var(--faint); }
+.todo-delete:hover { background: var(--surface-3); color: var(--danger); }
 .todo-notes span { font-size: 14px; color: var(--muted); }
 .todo-notes textarea { resize: vertical; border: 0; outline: none; border-radius: 14px; padding: 12px 14px; background: var(--surface-3); font-size: 15px; line-height: 1.6; color: var(--ink); }
 .todo em .status-pill { margin-right: 8px; height: 22px; font-size: 12px; }

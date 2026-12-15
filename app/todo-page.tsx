@@ -142,7 +142,6 @@ export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, on
           <span className="muted">할 일</span>
           <div className="sheet-actions">
             {open.notionUrl && <a className="text-button" href={open.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a>}
-            <button type="button" className="text-button is-danger" onClick={() => { if (window.confirm(`"${open.title || "제목 없음"}" 할 일을 삭제할까요?${open.notionPageId ? " Notion 페이지도 휴지통으로 옮겨요." : ""}`)) { onDelete(open.id); setOpenId(""); } }}>삭제</button>
             <button type="button" className="icon-button" onClick={() => { commitTitle(); setOpenId(""); }} aria-label="닫기">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
@@ -168,6 +167,9 @@ export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, on
           <span>메모</span>
           <textarea value={open.notes} rows={8} placeholder="세부 내용을 적어 두세요" onChange={(event) => { notesDirty.current = open.id; onUpdate(open.id, { notes: event.target.value }); }} onBlur={() => { if (notesDirty.current === open.id) { notesDirty.current = ""; onUpdate(open.id, { notes: open.notes }, true); } }} />
         </label>
+        <div className="todo-sheet-foot">
+          <button type="button" className="todo-delete" onClick={() => { if (window.confirm(`"${open.title || "제목 없음"}" 할 일을 삭제할까요?${open.notionPageId ? " Notion 페이지도 휴지통으로 옮겨요." : ""}`)) { onDelete(open.id); setOpenId(""); } }}>삭제</button>
+        </div>
       </aside>}
     </main>
   );
