@@ -71,3 +71,65 @@ export function pageFields(page: NotionPage) {
     dueDate: properties.find((property) => property.type === "date")?.date?.start?.slice(0, 10) || "",
   };
 }
+
+type RichText = { plain_text?: string };
+type Block = { id: string; type: string; [key: string]: unknown };
+
+const NOTES_HEADING = "메모";
+const HEADINGS = ["heading_1", "heading_2", "heading_3"];
+
+function blockText(block: Block) {
+  const value = block[block.type] as { rich_text?: RichText[] } | undefined;
+  return (value?.rich_text || []).map((part) => part.plain_text || "").join("");
+}
+
+async function pageBlocks(pageId: string) {
+  const blocks: Block[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await notionFetch(`/blocks/${pageId}/children?page_size=100${cursor ? `&start_cursor=${cursor}` : ""}`) as { results?: Block[]; has_more?: boolean; next_cursor?: string | null };
+    blocks.push(...(page.results || []));
+    cursor = page.has_more && page.next_cursor ? page.next_cursor : undefined;
+  } while (cursor && blocks.length < 1000);
+  return blocks;
+}
+
+// Pages made from meeting analysis already carry 담당자/연결된 회의 sections, so
+// bom9's memo lives only under its own "메모" heading and nothing else is touched.
+function notesSection(blocks: Block[]) {
+  const start = blocks.findIndex((block) => HEADINGS.includes(block.type) && blockText(block).trim() === NOTES_HEADING);
+  if (start < 0) return null;
+  let end = start + 1;
+  while (end < blocks.length && !HEADINGS.includes(blocks[end].type)) end += 1;
+  return { heading: blocks[start], body: blocks.slice(start + 1, end), last: end === blocks.length };
+}
+
+export async function readNotes(pageId: string) {
+  const section = notesSection(await pageBlocks(pageId));
+  return section ? section.body.map(blockText).join("\n").replace(/\n+$/, "") : undefined;
+}
+
+function noteParagraphs(notes: string) {
+  const lines = notes.replace(/\r/g, "").replace(/\n+$/, "").split("\n");
+  return lines.flatMap((line) => {
+    const parts = line ? line.match(/[\s\S]{1,1900}/g) || [""] : [""];
+    return parts.map((content) => ({ object: "block", type: "paragraph", paragraph: { rich_text: content ? [{ type: "text", text: { content } }] : [] } }));
+  });
+}
+
+export async function writeNotes(pageId: string, notes: string) {
+  const section = notesSection(await pageBlocks(pageId));
+  const stale = section ? [...section.body, ...(section.last ? [] : [section.heading])] : [];
+  for (const block of stale) await notionFetch(`/blocks/${block.id}`, { method: "DELETE" });
+  if (!notes.trim()) {
+    if (section?.last) await notionFetch(`/blocks/${section.heading.id}`, { method: "DELETE" });
+    return;
+  }
+  const children = [
+    ...(section?.last ? [] : [{ object: "block", type: "heading_2", heading_2: { rich_text: [{ type: "text", text: { content: NOTES_HEADING } }] } }]),
+    ...noteParagraphs(notes),
+  ].slice(0, 400);
+  for (let start = 0; start < children.length; start += 100) {
+    await notionFetch(`/blocks/${pageId}/children`, { method: "PATCH", body: JSON.stringify({ children: children.slice(start, start + 100) }) });
+  }
+}

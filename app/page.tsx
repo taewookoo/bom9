@@ -425,7 +425,7 @@ export default function Home() {
       setNotice("Notion 할 일 DB가 아직 연결되지 않아 To-do는 이 기기에만 저장돼요.");
       throw new Error("off");
     }
-    const result = await response.json().catch(() => ({})) as { error?: string; pageId?: string; url?: string; items?: Record<string, { status?: TodoStatus; title: string; dueDate: string; url?: string; removed: boolean }> };
+    const result = await response.json().catch(() => ({})) as { error?: string; pageId?: string; url?: string; items?: Record<string, { status?: TodoStatus; title: string; dueDate: string; notes?: string; url?: string; removed: boolean }> };
     if (!response.ok) throw new Error(result.error || "Notion 요청에 실패했습니다.");
     return result;
   }
@@ -434,15 +434,15 @@ export default function Home() {
     persistTodos(todosRef.current.map((todo) => todo.id === id ? { ...todo, ...patch } : todo));
   }
 
-  // Status, title and due date go to the Notion to-do page; owner and notes stay in bom9.
+  // Status, title, due date and the memo go to the Notion to-do page; owner stays in bom9.
   async function pushTodo(id: string, patch: Partial<Todo>) {
     const todo = todosRef.current.find((item) => item.id === id);
     if (!todo || demo.current || !todo.title.trim()) return;
     try {
       if (todo.notionPageId) {
-        await todoRequest({ action: "update", pageId: todo.notionPageId, status: patch.status, title: patch.title, dueDate: patch.dueDate });
+        await todoRequest({ action: "update", pageId: todo.notionPageId, status: patch.status, title: patch.title, dueDate: patch.dueDate, notes: patch.notes });
       } else {
-        const created = await todoRequest({ action: "create", title: todo.title, status: todo.status, dueDate: todo.dueDate });
+        const created = await todoRequest({ action: "create", title: todo.title, status: todo.status, dueDate: todo.dueDate, notes: todo.notes });
         if (created.pageId) patchTodo(id, { notionPageId: created.pageId, notionUrl: created.url });
       }
     } catch (reason) {
@@ -478,7 +478,7 @@ export default function Home() {
         const item = todo.notionPageId ? items[todo.notionPageId] : undefined;
         if (!item) return todo;
         if (item.removed) return { ...todo, notionPageId: undefined, notionUrl: undefined };
-        return { ...todo, status: item.status || todo.status, title: item.title || todo.title, dueDate: item.dueDate, notionUrl: item.url || todo.notionUrl };
+        return { ...todo, status: item.status || todo.status, title: item.title || todo.title, dueDate: item.dueDate, notes: item.notes ?? todo.notes, notionUrl: item.url || todo.notionUrl };
       }));
     } catch (reason) {
       if (!(reason instanceof Error && reason.message === "off")) setNotice("Notion 진행 상태를 불러오지 못해 이 기기에 저장된 상태로 보여 드려요.");

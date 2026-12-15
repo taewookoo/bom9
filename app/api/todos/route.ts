@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDataSource, notionFetch, pageFields, pageStatus, statusProperties, typeProperty, type NotionPage } from "../../../lib/notion-server";
+import { getDataSource, notionFetch, pageFields, pageStatus, readNotes, statusProperties, typeProperty, writeNotes, type NotionPage } from "../../../lib/notion-server";
 import type { TodoStatus } from "../../../lib/todos";
 
 export const runtime = "nodejs";
@@ -8,8 +8,8 @@ const STATUSES: TodoStatus[] = ["미실시", "시작 전", "진행 중", "완료
 const PAGE_ID = /^[0-9a-f-]{32,36}$/i;
 
 type Body =
-  | { action: "create"; title: string; status: TodoStatus; dueDate?: string }
-  | { action: "update"; pageId: string; title?: string; status?: TodoStatus; dueDate?: string }
+  | { action: "create"; title: string; status: TodoStatus; dueDate?: string; notes?: string }
+  | { action: "update"; pageId: string; title?: string; status?: TodoStatus; dueDate?: string; notes?: string }
   | { action: "remove"; pageId: string }
   | { action: "pull"; pageIds: string[] };
 
@@ -45,10 +45,12 @@ export async function POST(request: Request) {
           method: "POST",
           body: JSON.stringify({ parent: { type: "data_source_id", data_source_id: sourceId }, properties }),
         }) as NotionPage;
+        if (body.notes?.trim()) await writeNotes(page.id, body.notes);
         return NextResponse.json({ pageId: page.id, url: page.url });
       }
       if (!PAGE_ID.test(body.pageId)) return NextResponse.json({ error: "Notion 페이지 ID가 올바르지 않습니다." }, { status: 400 });
-      await notionFetch(`/pages/${body.pageId}`, { method: "PATCH", body: JSON.stringify({ properties }) });
+      if (Object.keys(properties).length) await notionFetch(`/pages/${body.pageId}`, { method: "PATCH", body: JSON.stringify({ properties }) });
+      if (typeof body.notes === "string") await writeNotes(body.pageId, body.notes);
       return NextResponse.json({ ok: true });
     }
 
@@ -60,10 +62,18 @@ export async function POST(request: Request) {
 
     const ids = (body.pageIds || []).filter((id) => typeof id === "string" && PAGE_ID.test(id)).slice(0, 60);
     const pages = await Promise.all(ids.map((id) => (notionFetch(`/pages/${id}`) as Promise<NotionPage>).catch(() => null)));
-    const items: Record<string, { status?: TodoStatus; title: string; dueDate: string; url?: string; removed: boolean }> = {};
+    // Block reads go a few at a time to stay under Notion's ~3 requests/second.
+    const notes: (string | undefined)[] = [];
+    for (let start = 0; start < ids.length; start += 4) {
+      notes.push(...await Promise.all(ids.slice(start, start + 4).map((id, offset) => {
+        const page = pages[start + offset];
+        return page && !page.in_trash && !page.archived ? readNotes(id).catch(() => undefined) : Promise.resolve(undefined);
+      })));
+    }
+    const items: Record<string, { status?: TodoStatus; title: string; dueDate: string; notes?: string; url?: string; removed: boolean }> = {};
     pages.forEach((page, index) => {
       if (!page) return;
-      items[ids[index]] = { status: pageStatus(source, page), ...pageFields(page), url: page.url, removed: Boolean(page.in_trash || page.archived) };
+      items[ids[index]] = { status: pageStatus(source, page), ...pageFields(page), notes: notes[index], url: page.url, removed: Boolean(page.in_trash || page.archived) };
     });
     return NextResponse.json({ items });
   } catch (error) {

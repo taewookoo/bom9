@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { TODO_GROUP_OF, TODO_STATUS_GROUPS, sortTodos, type Todo, type TodoStatus } from "../lib/todos";
 
 type Filter = "all" | "todo" | "doing" | "done";
@@ -55,6 +55,7 @@ export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, on
   const [menu, setMenu] = useState<{ id: string; place: "row" | "panel" } | null>(null);
   const [openId, setOpenId] = useState("");
   const [titleDraft, setTitleDraft] = useState<{ id: string; value: string } | null>(null);
+  const notesDirty = useRef("");
 
   const needle = query.trim().toLowerCase();
   const visible = sortTodos(todos).filter((todo) => (filter === "all" || TODO_GROUP_OF[todo.status] === filter)
@@ -161,11 +162,11 @@ export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, on
           <dt>연결된 회의</dt>
           <dd>{open.meetingId && meetingTitles[open.meetingId] ? <button type="button" className="link-button" onClick={() => onOpenMeeting(open.meetingId!)}>{meetingTitles[open.meetingId]}</button> : <span className="muted">직접 추가</span>}</dd>
           <dt>Notion</dt>
-          <dd>{open.notionPageId ? <span className="muted">진행 상태 연동됨</span> : <span className="muted">연동 전</span>}</dd>
+          <dd>{open.notionPageId ? <span className="muted">상태·메모 연동됨</span> : <span className="muted">연동 전</span>}</dd>
         </dl>
         <label className="todo-notes">
           <span>메모</span>
-          <textarea value={open.notes} rows={8} placeholder="세부 내용을 적어 두세요" onChange={(event) => onUpdate(open.id, { notes: event.target.value })} />
+          <textarea value={open.notes} rows={8} placeholder="세부 내용을 적어 두세요" onChange={(event) => { notesDirty.current = open.id; onUpdate(open.id, { notes: event.target.value }); }} onBlur={() => { if (notesDirty.current === open.id) { notesDirty.current = ""; onUpdate(open.id, { notes: open.notes }, true); } }} />
         </label>
       </aside>}
     </main>
