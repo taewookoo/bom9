@@ -400,6 +400,7 @@ a { color: inherit; }
 .todo-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .todo-head h1 { margin: 0; font-size: 26px; font-weight: 700; }
 .todo-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.todo-add { display: flex; justify-content: center; margin-top: 20px; }
 .todo-new { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 18px; border-radius: 22px; background: var(--accent); color: var(--accent-ink); font-size: 15px; font-weight: 700; transition: transform 0.15s ease; }
 .todo-new:hover { transform: translateY(-1px); }
 .todo-hint { margin: -6px 0 18px; font-size: 14px; color: var(--muted); }

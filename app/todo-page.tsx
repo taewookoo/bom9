@@ -91,9 +91,6 @@ export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, on
             <span className="sr-only">할 일 검색</span>
             <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="할 일, 담당자, 회의 검색" />
           </label>
-          <button type="button" className="todo-new" onClick={create}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>새로 만들기
-          </button>
         </div>
       </div>
 
@@ -131,6 +128,12 @@ export function TodoPage({ todos, meetingTitles, syncing, onUpdate, onCreate, on
         {visible.length === 0 && <div className="todo-empty">
           {todos.length === 0 ? "아직 할 일이 없어요. 회의를 녹음하면 액션 아이템이 여기에 자동으로 들어와요." : "조건에 맞는 할 일이 없어요."}
         </div>}
+      </div>
+
+      <div className="todo-add">
+        <button type="button" className="todo-new" onClick={create}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>새로 만들기
+        </button>
       </div>
 
       {open && <aside className="sheet todo-sheet" aria-label="할 일 상세">
