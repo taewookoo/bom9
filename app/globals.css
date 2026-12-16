@@ -45,7 +45,7 @@ a { color: inherit; }
 .wordmark { display: inline-flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; letter-spacing: -0.04em; height: 44px; }
 .wordmark-sub { font-size: 12px; font-weight: 500; letter-spacing: -0.02em; color: var(--muted); }
 .pivot-mark { flex-shrink: 0; }
-.tabs { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--surface); }
+.tabs { display: flex; gap: 4px; margin-left: 28px; padding: 4px; border-radius: 16px; background: var(--surface); }
 .tabs button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 500; color: var(--muted); transition: background 0.2s ease, color 0.2s ease; }
 .tabs button:hover { color: var(--ink); }
 .tabs button.is-on { background: var(--surface-3); color: var(--ink); }
@@ -500,6 +500,7 @@ a { color: inherit; }
 .todo em .status-pill { margin-right: 8px; height: 22px; font-size: 12px; }
 @media (max-width: 860px) {
   .tabs { margin-left: auto; }
+  .wordmark-sub { display: none; }
   .tabs button { padding: 0 10px; font-size: 13px; }
   .todo-page { padding: 20px 20px 32px; }
   .todo-row.is-head { display: none; }

@@ -1096,7 +1096,7 @@ export default function Home() {
         <nav className="tabs" aria-label="화면" data-tour="tabs">
           <button type="button" className={view !== "todo" && view !== "calendar" ? "is-on" : ""} aria-current={view !== "todo" && view !== "calendar" ? "page" : undefined} onClick={() => { setView("home"); setPanel(null); }}>회의록</button>
           <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={() => openTodos()}>To-do 리스트{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
-          <button type="button" className={view === "calendar" ? "is-on" : ""} aria-current={view === "calendar" ? "page" : undefined} onClick={() => { setView("calendar"); setPanel(null); setVocabularyOpen(false); }}>달력</button>
+          <button type="button" className={view === "calendar" ? "is-on" : ""} aria-current={view === "calendar" ? "page" : undefined} onClick={() => { setView("calendar"); setPanel(null); setVocabularyOpen(false); }}>캘린더</button>
         </nav>
       </header>
 
