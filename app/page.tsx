@@ -45,6 +45,8 @@ type SavedMeeting = Minutes & {
   notionState?: "syncing" | "complete" | "failed";
   notionUrl?: string;
   notionPageIds?: string[];
+  // The title Notion last confirmed; when it differs from title, the next sync pushes the rename.
+  notionTitle?: string;
   actionPageIds?: (string | null)[];
   actionPageUrls?: (string | null)[];
   todosLinked?: boolean;
@@ -386,6 +388,8 @@ export default function Home() {
   const vocabularyRef = useRef<string[]>([]);
   const attendeesRef = useRef<string[]>([]);
   const todoCreates = useRef(new Map<string, Promise<unknown>>());
+  const meetingTitleSync = useRef(false);
+  const syncTitlesRef = useRef<() => void>(() => undefined);
   const saveRef = useRef<(transcript: string, recorded: File) => void>(() => undefined);
   const viewRef = useRef<View>("home");
 
@@ -572,6 +576,43 @@ export default function Home() {
     const nextTitle = window.prompt("회의 제목을 수정하세요.", meeting.title);
     if (nextTitle === null || !nextTitle.trim()) return;
     replaceMeeting({ ...meeting, title: nextTitle.trim() });
+    void syncMeetingTitles();
+  }
+
+  // Pushes renames made here to the Notion meeting pages and pulls renames made in
+  // Notion. Runs after a rename, on load, when the tab regains focus, and every few minutes.
+  async function syncMeetingTitles() {
+    if (demo.current || meetingTitleSync.current) return;
+    const linked = currentMeetings().filter((meeting) => meeting.notionState === "complete" && meeting.notionPageIds?.[0]);
+    const pending = linked.filter((meeting) => meeting.notionTitle !== meeting.title);
+    const recent = linked.filter((meeting) => meeting.notionTitle === meeting.title).slice(0, 30);
+    const batch = [...pending, ...recent].slice(0, 30);
+    if (!batch.length) return;
+    meetingTitleSync.current = true;
+    try {
+      const sent = new Map(batch.map((meeting) => [meeting.id, meeting.title]));
+      const response = await fetch("/api/meetings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: batch.map((meeting) => ({ pageId: meeting.notionPageIds![0], title: meeting.notionTitle !== meeting.title ? meeting.title : undefined })) }),
+      });
+      if (!response.ok) return;
+      const { pages = {} } = await response.json().catch(() => ({})) as { pages?: Record<string, { title: string; removed: boolean }> };
+      let changed = false;
+      const next = currentMeetings().map((meeting) => {
+        const page = meeting.notionPageIds?.[0] ? pages[meeting.notionPageIds[0]] : undefined;
+        // Skip pages that vanished and meetings renamed again while the request was out.
+        if (!page || page.removed || !page.title || sent.get(meeting.id) !== meeting.title) return meeting;
+        if (meeting.notionTitle === page.title && meeting.title === page.title) return meeting;
+        changed = true;
+        return { ...meeting, title: page.title, notionTitle: page.title };
+      });
+      if (changed) persist(next);
+    } catch {
+      // Offline or Notion down: the next round retries.
+    } finally {
+      meetingTitleSync.current = false;
+    }
   }
 
   function deleteMeeting(id: string) {
@@ -655,13 +696,16 @@ export default function Home() {
       });
       const result = (await response.json()) as { error?: string; meetingUrl?: string; pageIds?: string[]; actionPageIds?: (string | null)[]; actionPageUrls?: (string | null)[]; analysis?: Analysis; analysisWarning?: string };
       if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
-      const done: SavedMeeting = { ...saved, ...result.analysis, notionState: "complete", notionUrl: result.meetingUrl, notionPageIds: result.pageIds, actionPageIds: result.actionPageIds, actionPageUrls: result.actionPageUrls, todosLinked: true };
+      // A rename made while Notion was writing must survive; the next title sync pushes it.
+      const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
+      const done: SavedMeeting = { ...saved, ...result.analysis, title: latest.title, notionTitle: saved.title, notionState: "complete", notionUrl: result.meetingUrl, notionPageIds: result.pageIds, actionPageIds: result.actionPageIds, actionPageUrls: result.actionPageUrls, todosLinked: true };
       replaceMeeting(done);
       if (!result.analysisWarning) persistTodos(linkMeetingTodos(todosRef.current, done));
       if (result.analysisWarning) setNotice(`Notion에는 기록했지만 요점 정리는 끝내지 못했어요: ${result.analysisWarning}`);
       return true;
     } catch (reason) {
-      replaceMeeting({ ...saved, notionState: "failed" });
+      const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
+      replaceMeeting({ ...saved, title: latest.title, notionState: "failed" });
       setError(reason instanceof Error ? reason.message : "Notion 기록에 실패했습니다.");
       return false;
     }
@@ -706,7 +750,22 @@ export default function Home() {
   useEffect(() => {
     viewRef.current = view;
     saveRef.current = (transcript, recorded) => void saveToNotion(transcript, recorded);
+    syncTitlesRef.current = () => void syncMeetingTitles();
   });
+
+  useEffect(() => {
+    if (!loaded) return;
+    const run = () => { if (document.visibilityState === "visible") syncTitlesRef.current(); };
+    run();
+    const interval = window.setInterval(run, 5 * 60 * 1000);
+    document.addEventListener("visibilitychange", run);
+    window.addEventListener("focus", run);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", run);
+      window.removeEventListener("focus", run);
+    };
+  }, [loaded]);
 
   function retrySync(meeting: SavedMeeting) {
     if (demo.current) return;
