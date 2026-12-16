@@ -179,7 +179,7 @@ const MEETINGS: Omit<DemoMeeting, "segments">[] = [
     meetingTime: "16:30",
     createdAt: "2026-12-03T08:20:00.000Z",
     duration: 1620,
-    summary: "출시 캠페인 메시지와 채널을 논의함. '회의는 말로, 기록은 bom9이'를 메인 카피 후보로 두고, 초기 사용자는 스타트업 커뮤니티 중심으로 모으기로 함.",
+    summary: "출시 캠페인 메시지와 채널을 논의함. '회의는 말로, 기록은 Pivot이'를 메인 카피 후보로 두고, 초기 사용자는 스타트업 커뮤니티 중심으로 모으기로 함.",
     workUpdates: [
       { title: "캠페인", details: ["메인 카피 후보 3종 중 1종으로 좁힘", "랜딩 페이지 시안 1차 완료"] },
       { title: "채널", details: ["스타트업 커뮤니티 3곳과 뉴스레터 2곳 협의 중"] },
@@ -193,7 +193,7 @@ const MEETINGS: Omit<DemoMeeting, "segments">[] = [
     discussionPoints: [],
     conclusion: "출시 전 사전 신청 500명을 목표로 커뮤니티 채널부터 시작한다.",
     notes: [],
-    transcript: "카피는 '회의는 말로, 기록은 bom9이' 이게 제일 반응이 좋았어요. 처음에는 광고보다 스타트업 커뮤니티에서 사전 신청을 모으는 게 효율적일 것 같습니다.",
+    transcript: "카피는 '회의는 말로, 기록은 Pivot이' 이게 제일 반응이 좋았어요. 처음에는 광고보다 스타트업 커뮤니티에서 사전 신청을 모으는 게 효율적일 것 같습니다.",
     notionState: "complete",
     notionUrl: NOTION,
   },

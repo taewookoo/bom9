@@ -49,14 +49,14 @@ export async function POST(request: Request) {
         if (body.notes?.trim()) await writeNotes(page.id, body.notes);
         return NextResponse.json({ pageId: page.id, url: page.url });
       }
-      if (!PAGE_ID.test(body.pageId) || !await ownedPage(body.pageId, keys)) return NextResponse.json({ error: "bom9 할 일 페이지가 아닙니다." }, { status: 400 });
+      if (!PAGE_ID.test(body.pageId) || !await ownedPage(body.pageId, keys)) return NextResponse.json({ error: "Pivot 할 일 페이지가 아닙니다." }, { status: 400 });
       if (Object.keys(properties).length) await notionFetch(`/pages/${body.pageId}`, { method: "PATCH", body: JSON.stringify({ properties }) });
       if (typeof body.notes === "string") await writeNotes(body.pageId, body.notes);
       return NextResponse.json({ ok: true });
     }
 
     if (body.action === "remove") {
-      if (!PAGE_ID.test(body.pageId) || !await ownedPage(body.pageId, keys)) return NextResponse.json({ error: "bom9 할 일 페이지가 아닙니다." }, { status: 400 });
+      if (!PAGE_ID.test(body.pageId) || !await ownedPage(body.pageId, keys)) return NextResponse.json({ error: "Pivot 할 일 페이지가 아닙니다." }, { status: 400 });
       await notionFetch(`/pages/${body.pageId}`, { method: "PATCH", body: JSON.stringify({ in_trash: true }) });
       return NextResponse.json({ ok: true });
     }

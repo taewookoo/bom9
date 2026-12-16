@@ -86,7 +86,7 @@ export function CalendarPage({ meetings, todos, today, onOpenMeeting, onOpenTodo
           <div className="calendar-legend" role="group" aria-label="표시할 항목">
             {KINDS.map((kind) => <button type="button" key={kind.key} className={`legend is-${kind.key}${hidden.includes(kind.key) ? " is-off" : ""}`} aria-pressed={!hidden.includes(kind.key)} onClick={() => setHidden((list) => list.includes(kind.key) ? list.filter((item) => item !== kind.key) : [...list, kind.key])}><i />{kind.label}</button>)}
           </div>
-          <button type="button" className="text-button" disabled={!monthEvents.length} onClick={() => download(monthEvents, `bom9-${prefix}.ics`)} title="이 달의 일정과 할 일 마감을 캘린더 파일로 내려받아요">이 달 캘린더에 추가</button>
+          <button type="button" className="text-button" disabled={!monthEvents.length} onClick={() => download(monthEvents, `pivot-${prefix}.ics`)} title="이 달의 일정과 할 일 마감을 캘린더 파일로 내려받아요">이 달 캘린더에 추가</button>
         </div>
       </div>
 
@@ -110,7 +110,7 @@ export function CalendarPage({ meetings, todos, today, onOpenMeeting, onOpenTodo
         <aside className="calendar-day" aria-label={dayLabel(selected)}>
           <div className="calendar-day-head">
             <h2>{dayLabel(selected)}</h2>
-            {selectedEvents.length > 0 && <button type="button" className="text-button" onClick={() => download(selectedEvents, `bom9-${selected}.ics`)}>캘린더에 추가</button>}
+            {selectedEvents.length > 0 && <button type="button" className="text-button" onClick={() => download(selectedEvents, `pivot-${selected}.ics`)}>캘린더에 추가</button>}
           </div>
           {selectedEvents.length ? <ul className="calendar-list">
             {selectedEvents.map((event) => <li key={event.id} className={`is-${event.kind}${event.done ? " is-done" : ""}`}>
@@ -121,7 +121,7 @@ export function CalendarPage({ meetings, todos, today, onOpenMeeting, onOpenTodo
                   <strong>{event.title}</strong>
                 </span>
               </button>
-              <button type="button" className="icon-button is-small" onClick={() => download([event], `bom9-${event.date}.ics`)} aria-label={`${event.title} 캘린더에 추가`} title="캘린더에 추가">
+              <button type="button" className="icon-button is-small" onClick={() => download([event], `pivot-${event.date}.ics`)} aria-label={`${event.title} 캘린더에 추가`} title="캘린더에 추가">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4M16 3v4M4 10h16M12 13v5M9.5 15.5h5" /></svg>
               </button>
             </li>)}

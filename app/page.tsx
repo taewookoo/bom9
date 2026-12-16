@@ -89,6 +89,7 @@ declare global {
 type View = "home" | "detail" | "focus" | "todo" | "calendar";
 type Panel = "memo" | "text" | null;
 
+// Storage keys keep the old bom9 prefix so data saved before the Pivot rebrand still loads.
 const VOCABULARY_KEY = "bom9-vocabulary";
 const TYPE_KEY = "bom9-meeting-type";
 const ATTENDEES_KEY = "bom9-attendees";
@@ -309,6 +310,17 @@ function TileArrow() {
 
 function MicIcon() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>;
+}
+
+function PivotMark({ size = 24 }: { size?: number }) {
+  return (
+    <svg className="pivot-mark" width={size} height={size} viewBox="8 2 46 59" aria-hidden="true">
+      <path d="M38 11.88 A14 14 0 1 1 24 11.88" fill="none" stroke="var(--ink)" strokeWidth="7" strokeLinecap="round" />
+      <path d="M45 24 V36 A18 18 0 0 1 27 54" fill="none" stroke="var(--ink)" strokeWidth="7" strokeLinecap="round" />
+      <circle cx="31" cy="24" r="5.5" fill="var(--accent)" />
+      <circle cx="31" cy="9.5" r="4" fill="var(--mark)" />
+    </svg>
+  );
 }
 
 function StarIcon() {
@@ -1080,7 +1092,7 @@ export default function Home() {
   return (
     <div className="app">
       <header className="topbar">
-        <button type="button" className="wordmark" onClick={() => setView("home")}>bom9</button>
+        <button type="button" className="wordmark" onClick={() => setView("home")} aria-label="Pivot 홈"><PivotMark size={28} /><span>Pivot</span><span className="wordmark-sub">구심점</span></button>
         <nav className="tabs" aria-label="화면" data-tour="tabs">
           <button type="button" className={view !== "todo" && view !== "calendar" ? "is-on" : ""} aria-current={view !== "todo" && view !== "calendar" ? "page" : undefined} onClick={() => { setView("home"); setPanel(null); }}>회의록</button>
           <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={() => openTodos()}>To-do 리스트{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
@@ -1354,8 +1366,8 @@ export default function Home() {
 
       {welcome && tour === null && <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
         <div className="welcome-card">
-          <span className="welcome-mark">bom9</span>
-          <h2 id="welcome-title">회의는 말로, 기록은 bom9가 기록할게요!</h2>
+          <span className="welcome-mark"><PivotMark size={22} />Pivot</span>
+          <h2 id="welcome-title">회의는 말로, 기록은 Pivot이 기록할게요!</h2>
           <p>녹음하면 실시간 자막이 뜨고, 끝나면 요점과 할 일이 Notion에 정리돼요. 샘플 회의로 1분 만에 둘러볼까요?</p>
           <button type="button" className="welcome-primary" onClick={startTour}>둘러보기</button>
           <a className="welcome-link" href="/?demo" target="_blank" rel="noreferrer">샘플 회의록 사이트 열기 ↗</a>

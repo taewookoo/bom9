@@ -1,4 +1,6 @@
-# bom9
+# Pivot
+
+Meeting Intelligent Platform. (구 bom9)
 
 회의를 녹음하거나 음성 파일을 올리면 한국어 원문과 구조화된 회의록을 만듭니다. 회의록은 현재 사용 중인 브라우저의 Local Storage에 저장하고 Markdown으로 내려받을 수 있습니다.
 

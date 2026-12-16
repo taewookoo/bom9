@@ -42,7 +42,9 @@ a { color: inherit; }
 
 /* Top bar and bottom setup pill */
 .topbar { display: flex; align-items: center; gap: 16px; padding: 20px 40px; }
-.wordmark { font-size: 20px; font-weight: 700; letter-spacing: -0.04em; height: 44px; }
+.wordmark { display: inline-flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; letter-spacing: -0.04em; height: 44px; }
+.wordmark-sub { font-size: 12px; font-weight: 500; letter-spacing: -0.02em; color: var(--muted); }
+.pivot-mark { flex-shrink: 0; }
 .tabs { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--surface); }
 .tabs button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 500; color: var(--muted); transition: background 0.2s ease, color 0.2s ease; }
 .tabs button:hover { color: var(--ink); }
@@ -383,7 +385,7 @@ a { color: inherit; }
 .inline-link { padding: 0; font-size: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .welcome { position: fixed; z-index: 60; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.62); }
 .welcome-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 32px 28px 24px; border-radius: 28px; background: var(--surface); box-shadow: var(--shadow), 0 0 0 1px var(--surface-3); }
-.welcome-mark { font-size: 15px; font-weight: 700; letter-spacing: -0.04em; color: var(--accent); }
+.welcome-mark { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; letter-spacing: -0.04em; color: var(--ink); }
 .welcome-card h2 { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.35; }
 .welcome-card p { margin: 0 0 12px; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
 .welcome-primary { height: 52px; border-radius: 16px; background: var(--accent); color: var(--accent-ink); font-size: 16px; font-weight: 700; }

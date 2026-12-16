@@ -117,7 +117,7 @@ function fold(line: string) {
 
 export function toIcs(events: CalendarEvent[], stamp = new Date()) {
   const now = stamp.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//bom9//calendar//KO", "CALSCALE:GREGORIAN"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Pivot//calendar//KO", "CALSCALE:GREGORIAN"];
   for (const event of events) {
     const timed = event.kind === "meeting" && /^\d{2}:\d{2}$/.test(event.time || "");
     lines.push("BEGIN:VEVENT", `UID:${event.id}@bom9`, `DTSTAMP:${now}`);

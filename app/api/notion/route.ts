@@ -413,7 +413,7 @@ export async function POST(request: Request) {
       ...bullets(record.uncertainties || []),
       heading("회의 원문"),
       ...textBlocks(record.transcript),
-      paragraph("bom9 기록 ID: " + record.id),
+      paragraph("Pivot 기록 ID: " + record.id),
     ]);
 
     let actionCount = 0;
@@ -432,7 +432,7 @@ export async function POST(request: Request) {
             heading("연결된 회의"),
             paragraph(record.title),
             paragraph(meetingPage.url || ""),
-            paragraph("bom9 기록 ID: " + record.id),
+            paragraph("Pivot 기록 ID: " + record.id),
           ],
         )));
         pageIds.push(...actionPages.map((page) => page.id).filter((id): id is string => Boolean(id)));
