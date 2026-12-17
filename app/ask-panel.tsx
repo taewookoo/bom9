@@ -77,10 +77,10 @@ export function AskPanel({ open, meetings, currentMeetingId, today, onClose, onO
   }
 
   return (
-    <aside className={`ask-panel${open ? " is-open" : ""}`} aria-label="회의에 물어보기" aria-hidden={!open} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+    <aside className={`ask-panel${open ? " is-open" : ""}`} aria-label="AI 비서에게 물어보기" aria-hidden={!open} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
       <div className="ask-head">
         <div>
-          <h2>회의에 물어보기</h2>
+          <h2>AI 비서에게 물어보기</h2>
           <p>{current ? `지금 보는 회의: ${current.title}` : `저장된 회의록 ${meetings.length}개에서 찾아 답해요`}</p>
         </div>
         <div className="ask-head-actions">

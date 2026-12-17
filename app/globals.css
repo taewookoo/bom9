@@ -601,8 +601,30 @@ a { color: inherit; }
 }
 
 /* Ask the meetings: chat panel that slides in from the right */
-.ask-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 14px; background: var(--surface); color: var(--ink-2); font-size: 14px; font-weight: 500; }
-.ask-toggle:hover, .ask-toggle.is-on { background: var(--surface-3); color: var(--ink); }
+@property --ask-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+.ask-toggle {
+  position: relative; isolation: isolate; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px 0 14px;
+  border-radius: 14px; background: var(--accent-tint); color: var(--ink); font-size: 14px; font-weight: 700;
+  box-shadow: 0 0 18px rgba(61, 214, 140, 0.18); transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+/* A rotating brand-colored ring drawn behind a slightly inset fill, so it reads as a glowing border. */
+.ask-toggle::before {
+  content: ""; position: absolute; z-index: -2; inset: 0; border-radius: inherit;
+  background: conic-gradient(from var(--ask-angle), var(--accent) 0deg, var(--mark) 70deg, transparent 140deg, transparent 220deg, var(--accent) 360deg);
+  animation: ask-ring 3.2s linear infinite;
+}
+.ask-toggle::after { content: ""; position: absolute; z-index: -1; inset: 1.5px; border-radius: 12.5px; background: var(--accent-tint); }
+.ask-toggle:hover { transform: translateY(-1px); box-shadow: 0 0 26px rgba(61, 214, 140, 0.32); }
+.ask-toggle:active { transform: translateY(0) scale(0.98); }
+.ask-toggle.is-on { box-shadow: 0 0 0 2px var(--accent); }
+.ask-toggle.is-on::before { animation: none; background: var(--accent); }
+.ask-spark { color: var(--accent); flex: none; animation: ask-twinkle 2.6s ease-in-out infinite; transform-origin: 50% 50%; }
+@keyframes ask-ring { to { --ask-angle: 360deg; } }
+@keyframes ask-twinkle { 0%, 70%, 100% { transform: scale(1) rotate(0deg); opacity: 1; } 80% { transform: scale(1.22) rotate(18deg); opacity: 0.85; } 90% { transform: scale(0.94) rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ask-toggle::before, .ask-spark { animation: none; }
+  .ask-toggle { transition: none; }
+}
 .ask-panel {
   position: fixed; z-index: 40; top: 0; right: 0; bottom: 0; width: 420px; max-width: 100%;
   display: flex; flex-direction: column; background: var(--surface); box-shadow: var(--shadow), -1px 0 0 var(--surface-3);

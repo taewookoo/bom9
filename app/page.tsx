@@ -1304,9 +1304,9 @@ function MeetingApp({ account }: { account: Account | null }) {
           <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={() => openTodos()}>To-do 리스트{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
           <button type="button" className={view === "calendar" ? "is-on" : ""} aria-current={view === "calendar" ? "page" : undefined} onClick={() => { setView("calendar"); setPanel(null); setVocabularyOpen(false); }}>캘린더</button>
         </nav>
-        <button type="button" className={`ask-toggle${askOpen ? " is-on" : ""}`} onClick={() => setAskOpen((open) => !open)} aria-expanded={askOpen} aria-label="회의에 물어보기">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z" /><path d="M9 11h.01M12 11h.01M15 11h.01" /></svg>
-          <span>회의에 물어보기</span>
+        <button type="button" className={`ask-toggle${askOpen ? " is-on" : ""}`} onClick={() => setAskOpen((open) => !open)} aria-expanded={askOpen} aria-label="AI 비서에게 물어보기">
+          <svg className="ask-spark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="currentColor" /><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" fill="var(--mark)" /></svg>
+          <span>AI 비서에게 물어보기</span>
         </button>
         {account && <AccountMenu account={account} analyzeLeft={analyzeLeft} />}
       </header>
