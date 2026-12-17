@@ -402,7 +402,7 @@ export async function POST(request: Request) {
     if (refusal) return refusal;
     try {
       const analysis = await analyzeMeeting(meeting);
-      if (!user.owner) await addUsage(user.id, "analyze");
+      await addUsage(user.id, "analyze");
       return NextResponse.json({ analysis: analysisOf({ ...meeting, ...analysis }) });
     } catch (error) {
       return NextResponse.json({

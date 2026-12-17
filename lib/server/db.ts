@@ -42,6 +42,19 @@ const SCHEMA = [
   )`,
 ];
 
+// SQLite has no ADD COLUMN IF NOT EXISTS, so a column that is already there is the expected failure.
+const COLUMNS = ["ALTER TABLE users ADD COLUMN last_seen_at TEXT"];
+
+async function addColumns(target: Client) {
+  for (const sql of COLUMNS) {
+    try {
+      await target.execute(sql);
+    } catch (error) {
+      if (!/duplicate column/i.test(String(error))) throw error;
+    }
+  }
+}
+
 // Turso in production; a local file when developing without its env vars.
 export async function db() {
   if (!client) {
@@ -55,7 +68,7 @@ export async function db() {
       client = createClient({ url: "file:" + path.join(dir, "local.db") });
     }
   }
-  ready ??= client.batch(SCHEMA, "write").then(() => undefined).catch((error) => {
+  ready ??= client.batch(SCHEMA, "write").then(() => addColumns(client!)).catch((error) => {
     ready = null;
     throw error;
   });

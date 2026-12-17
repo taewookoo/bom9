@@ -4,7 +4,7 @@ import { currentUser, type User } from "./session";
 
 // Members get this many Claude summaries per Korea-time day; the owner is not limited.
 export const DAILY_LIMITS = { analyze: 3, ask: 20 } as const;
-export type UsageKind = keyof typeof DAILY_LIMITS | "invite";
+export type UsageKind = keyof typeof DAILY_LIMITS | "invite" | "visit";
 
 type Need = "approved" | "owner";
 
@@ -26,6 +26,15 @@ export async function addUsage(userId: string, kind: UsageKind) {
     sql: "INSERT INTO usage (user_id, day, kind, count) VALUES (?, ?, ?, 1) ON CONFLICT (user_id, day, kind) DO UPDATE SET count = count + 1",
     args: [userId, koreaDay(), kind],
   });
+}
+
+// One page load counts as one visit; the admin panel reads the days and the last time.
+export async function recordVisit(userId: string) {
+  const client = await db();
+  await client.batch([
+    { sql: "UPDATE users SET last_seen_at = ? WHERE id = ?", args: [new Date().toISOString(), userId] },
+    { sql: "INSERT INTO usage (user_id, day, kind, count) VALUES (?, ?, 'visit', 1) ON CONFLICT (user_id, day, kind) DO UPDATE SET count = count + 1", args: [userId, koreaDay()] },
+  ], "write");
 }
 
 // Returns a refusal when a member has used up today's allowance, otherwise null.

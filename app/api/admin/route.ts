@@ -1,24 +1,50 @@
 import { NextResponse } from "next/server";
 import { db, koreaDay } from "../../../lib/server/db";
-import { requireUser } from "../../../lib/server/guard";
+import { DAILY_LIMITS, requireUser } from "../../../lib/server/guard";
 import { cancelInvite, formatCode, issueInvite, listInvites } from "../../../lib/server/invite";
 import { ownerEmail } from "../../../lib/server/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const count = (kind: string, today = false) =>
+  `(SELECT COALESCE(SUM(g.count), 0) FROM usage g WHERE g.user_id = u.id AND g.kind = '${kind}'${today ? " AND g.day = ?" : ""})`;
+
 async function overview(issued?: string) {
   const client = await db();
+  const today = koreaDay();
   const members = await client.execute({
-    sql: `SELECT u.id, u.email, u.name, u.approved, u.created_at, COALESCE(g.count, 0) AS used
-          FROM users u LEFT JOIN usage g ON g.user_id = u.id AND g.day = ? AND g.kind = 'analyze'
-          WHERE u.email != ? ORDER BY u.created_at DESC`,
-    args: [koreaDay(), ownerEmail()],
+    sql: `SELECT u.id, u.email, u.name, u.picture, u.approved, u.created_at, u.last_seen_at,
+            (SELECT COUNT(*) FROM records r WHERE r.user_id = u.id AND r.kind = 'meetings') AS meetings,
+            (SELECT COUNT(*) FROM records r WHERE r.user_id = u.id AND r.kind = 'todos') AS todos,
+            ${count("analyze")} AS analyze_total, ${count("analyze", true)} AS analyze_today,
+            ${count("ask")} AS ask_total, ${count("ask", true)} AS ask_today,
+            (SELECT COUNT(*) FROM usage g WHERE g.user_id = u.id AND g.kind = 'visit') AS visit_days
+          FROM users u ORDER BY (LOWER(u.email) = ?) DESC, u.created_at DESC`,
+    args: [today, today, ownerEmail()],
   });
   return {
     issued: issued ? formatCode(issued) : undefined,
+    today,
+    limits: DAILY_LIMITS,
     invites: await listInvites(),
-    members: members.rows.map((row) => ({ id: String(row.id), email: String(row.email), name: String(row.name), approved: Number(row.approved) === 1, usedToday: Number(row.used) })),
+    members: members.rows.map((row) => ({
+      id: String(row.id),
+      email: String(row.email),
+      name: String(row.name),
+      picture: String(row.picture || ""),
+      owner: String(row.email).toLowerCase() === ownerEmail(),
+      approved: Number(row.approved) === 1 || String(row.email).toLowerCase() === ownerEmail(),
+      joinedAt: String(row.created_at),
+      lastSeenAt: row.last_seen_at ? String(row.last_seen_at) : null,
+      meetings: Number(row.meetings),
+      todos: Number(row.todos),
+      analyzeToday: Number(row.analyze_today),
+      analyzeTotal: Number(row.analyze_total),
+      askToday: Number(row.ask_today),
+      askTotal: Number(row.ask_total),
+      visitDays: Number(row.visit_days),
+    })),
   };
 }
 
@@ -34,7 +60,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as { action?: string; userId?: string; code?: string; label?: string } | null;
   if (body?.action === "issue") return NextResponse.json(await overview(await issueInvite(String(body.label || ""))));
   if (body?.action === "cancel" && body.code) await cancelInvite(body.code);
-  else if ((body?.action === "revoke" || body?.action === "approve") && body.userId) {
+  else if ((body?.action === "revoke" || body?.action === "approve") && body.userId && body.userId !== user.id) {
     await (await db()).execute({ sql: "UPDATE users SET approved = ? WHERE id = ?", args: [body.action === "approve" ? 1 : 0, body.userId] });
   } else return NextResponse.json({ error: "요청이 올바르지 않아요." }, { status: 400 });
   return NextResponse.json(await overview());

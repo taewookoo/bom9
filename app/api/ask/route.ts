@@ -82,7 +82,7 @@ export async function POST(request: Request) {
     const answer = typeof input?.answer === "string" ? input.answer.trim() : "";
     if (!answer) throw new Error(result?.stop_reason === "max_tokens" ? "답이 길어 중간에 잘렸어요. 질문을 좁혀 주세요." : "답을 만들지 못했어요.");
     const meetingIds = Array.isArray(input?.meeting_ids) ? input.meeting_ids.filter((id): id is string => typeof id === "string").slice(0, 6) : [];
-    if (!user.owner) await addUsage(user.id, "ask");
+    await addUsage(user.id, "ask");
     return NextResponse.json({ answer, meetingIds });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "답을 만들지 못했어요." }, { status: 502 });

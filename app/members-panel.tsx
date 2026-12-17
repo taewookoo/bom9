@@ -2,13 +2,38 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-type Member = { id: string; email: string; name: string; approved: boolean; usedToday: number };
+type Member = {
+  id: string; email: string; name: string; picture: string; owner: boolean; approved: boolean;
+  joinedAt: string; lastSeenAt: string | null; meetings: number; todos: number;
+  analyzeToday: number; analyzeTotal: number; askToday: number; askTotal: number; visitDays: number;
+};
 type Invite = { code: string; label: string; createdAt: string; usedBy: string | null; usedEmail: string | null; usedAt: string | null };
-type Overview = { issued?: string; invites: Invite[]; members: Member[] };
+type Overview = { issued?: string; today: string; limits: { analyze: number; ask: number }; invites: Invite[]; members: Member[] };
 
 function shortDate(iso: string) {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? "" : `${date.getMonth() + 1}월 ${date.getDate()}일`;
+}
+
+function fullDate(iso: string) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : `${date.getFullYear()}. ${date.getMonth() + 1}. ${date.getDate()}.`;
+}
+
+function ago(iso: string | null, now: number) {
+  if (!iso) return "기록 없음";
+  const minutes = Math.floor((now - new Date(iso).getTime()) / 60000);
+  if (minutes < 1) return "방금 전";
+  if (minutes < 60) return `${minutes}분 전`;
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}시간 전`;
+  if (minutes < 60 * 24 * 30) return `${Math.floor(minutes / 1440)}일 전`;
+  return shortDate(iso);
+}
+
+function isToday(iso: string | null, now: number) {
+  if (!iso) return false;
+  const day = (time: number) => new Date(time + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  return day(new Date(iso).getTime()) === day(now);
 }
 
 function inviteText(code: string, label: string) {
@@ -22,6 +47,7 @@ export function MembersPanel({ open, onClose }: { open: boolean; onClose: () => 
   const [issued, setIssued] = useState<{ code: string; label: string } | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   async function call(body?: Record<string, string>) {
@@ -32,6 +58,7 @@ export function MembersPanel({ open, onClose }: { open: boolean; onClose: () => 
       const result = await response.json().catch(() => ({})) as Overview & { error?: string };
       if (!response.ok) throw new Error(result.error || "불러오지 못했어요.");
       setData(result);
+      setNow(Date.now());
       return result;
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : "불러오지 못했어요.");
@@ -69,6 +96,7 @@ export function MembersPanel({ open, onClose }: { open: boolean; onClose: () => 
 
   const waiting = (data?.invites || []).filter((invite) => !invite.usedBy);
   const used = (data?.invites || []).filter((invite) => invite.usedBy);
+  const members = data?.members || [];
 
   return (
     <aside className={`ask-panel members-panel${open ? " is-open" : ""}`} aria-label="멤버 관리" aria-hidden={!open} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
@@ -118,23 +146,44 @@ export function MembersPanel({ open, onClose }: { open: boolean; onClose: () => 
         </section>
 
         <section className="members-section">
-          <h3>멤버 {data?.members.length ?? 0}명</h3>
-          <ul className="account-members">
-            {(data?.members || []).map((member) => {
+          <h3>멤버 {members.length}명{members.length ? ` · 오늘 접속 ${members.filter((member) => isToday(member.lastSeenAt, now)).length}명` : ""}</h3>
+          <ul className="members-list">
+            {members.map((member) => {
               const via = used.find((invite) => invite.usedBy === member.id);
-              return <li key={member.id}>
-                <div>
-                  <b>{member.name || member.email}</b>
-                  <span>{member.email}</span>
-                  <span>{member.approved ? `오늘 정리 ${member.usedToday}/3회` : "승인 대기"}{via ? ` · ${via.code}${via.label ? ` (${via.label})` : ""}` : ""}</span>
+              const limits = data?.limits || { analyze: 3, ask: 20 };
+              const initial = (member.name || member.email).trim().slice(0, 1).toUpperCase();
+              return <li key={member.id} className="member-card">
+                <div className="member-top">
+                  <span className="member-avatar">
+                    {member.picture
+                      // eslint-disable-next-line @next/next/no-img-element -- a small Google profile photo needs no optimizing
+                      ? <img src={member.picture} alt="" referrerPolicy="no-referrer" />
+                      : initial}
+                  </span>
+                  <div className="member-who">
+                    <b>{member.name || member.email}{member.owner ? <em className="member-badge is-owner">관리자</em> : !member.approved ? <em className="member-badge is-pending">승인 대기</em> : null}</b>
+                    <span>{member.email}</span>
+                  </div>
+                  {!member.owner && <button type="button" className={`text-button${member.approved ? " is-danger" : " is-accent"}`} disabled={busy} onClick={() => {
+                    if (member.approved && !window.confirm(`${member.name || member.email}님의 승인을 취소할까요? 다시 쓰려면 새 코드가 필요해요.`)) return;
+                    void call({ action: member.approved ? "revoke" : "approve", userId: member.id });
+                  }}>{member.approved ? "승인 취소" : "승인"}</button>}
                 </div>
-                <button type="button" className={`text-button${member.approved ? " is-danger" : " is-accent"}`} disabled={busy} onClick={() => {
-                  if (member.approved && !window.confirm(`${member.name || member.email}님의 승인을 취소할까요? 다시 쓰려면 새 코드가 필요해요.`)) return;
-                  void call({ action: member.approved ? "revoke" : "approve", userId: member.id });
-                }}>{member.approved ? "승인 취소" : "승인"}</button>
+                <dl className="member-stats">
+                  <div><dt>회의록</dt><dd>{member.meetings}<small>개</small></dd></div>
+                  <div><dt>할 일</dt><dd>{member.todos}<small>개</small></dd></div>
+                  <div><dt>회의록 정리</dt><dd>{member.analyzeTotal}<small>회</small></dd><span>오늘 {member.analyzeToday}{member.owner ? "" : `/${limits.analyze}`}</span></div>
+                  <div><dt>AI 비서 질문</dt><dd>{member.askTotal}<small>회</small></dd><span>오늘 {member.askToday}{member.owner ? "" : `/${limits.ask}`}</span></div>
+                </dl>
+                <p className="member-meta">
+                  <span>가입 {fullDate(member.joinedAt)}</span>
+                  <span className={isToday(member.lastSeenAt, now) ? "is-live" : ""}>최근 접속 {ago(member.lastSeenAt, now)}</span>
+                  <span>접속한 날 {member.visitDays}일</span>
+                  {via && <span>코드 {via.code}{via.label ? ` (${via.label})` : ""}</span>}
+                </p>
               </li>;
             })}
-            {data && !data.members.length && <li className="account-empty">아직 가입한 사람이 없어요. 위에서 코드를 발급해 보내 주세요.</li>}
+            {data && !members.length && <li className="account-empty">아직 가입한 사람이 없어요. 위에서 코드를 발급해 보내 주세요.</li>}
           </ul>
         </section>
       </div>
