@@ -33,6 +33,13 @@ const SCHEMA = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS invites (
+    code TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    used_by TEXT,
+    used_at TEXT
+  )`,
 ];
 
 // Turso in production; a local file when developing without its env vars.

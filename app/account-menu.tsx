@@ -3,51 +3,16 @@
 import { useState } from "react";
 import type { Account } from "../lib/account";
 import { signOut } from "./auth-gate";
-
-type Member = { id: string; email: string; name: string; approved: boolean; usedToday: number };
-type Admin = { code: string; members: Member[] };
+import { MembersPanel } from "./members-panel";
 
 export function AccountMenu({ account, analyzeLeft }: { account: Account; analyzeLeft: number | null }) {
   const [open, setOpen] = useState(false);
-  const [admin, setAdmin] = useState<Admin | null>(null);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function adminCall(body?: Record<string, string>) {
-    setBusy(true);
-    try {
-      const response = await fetch("/api/admin", body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
-      const result = await response.json().catch(() => ({})) as Admin & { error?: string };
-      if (!response.ok) throw new Error(result.error || "불러오지 못했어요.");
-      setAdmin(result);
-    } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "불러오지 못했어요.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function toggle() {
-    const next = !open;
-    setOpen(next);
-    setMessage("");
-    if (next && account.owner) void adminCall();
-  }
-
-  async function copyCode() {
-    if (!admin) return;
-    try {
-      await navigator.clipboard.writeText(admin.code);
-      setMessage("초대 코드를 복사했어요.");
-    } catch {
-      setMessage(admin.code);
-    }
-  }
+  const [membersOpen, setMembersOpen] = useState(false);
 
   const initial = (account.name || account.email).trim().slice(0, 1).toUpperCase();
   return (
     <div className="account">
-      <button type="button" className={`account-button${open ? " is-on" : ""}`} onClick={toggle} aria-expanded={open} aria-label="내 계정">
+      <button type="button" className={`account-button${open ? " is-on" : ""}`} onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-label="내 계정">
         {account.picture ? (
           // eslint-disable-next-line @next/next/no-img-element -- a 44px Google profile photo needs no optimizing
           <img src={account.picture} alt="" referrerPolicy="no-referrer" />
@@ -61,30 +26,14 @@ export function AccountMenu({ account, analyzeLeft }: { account: Account; analyz
             <span>{account.email}{account.owner ? " · 관리자" : ""}</span>
           </div>
           {!account.owner && <p className="account-usage">오늘 남은 회의록 정리 <b>{analyzeLeft ?? account.analyzeLimit}</b> / {account.analyzeLimit}회</p>}
-          {account.owner && <div className="account-admin">
-            <div className="account-row">
-              <div><span className="account-label">초대 코드</span><b className="account-code">{admin?.code || "불러오는 중"}</b></div>
-              <div className="account-actions">
-                <button type="button" className="text-button" onClick={() => void copyCode()} disabled={!admin}>복사</button>
-                <button type="button" className="text-button" disabled={busy} onClick={() => { if (window.confirm("새 초대 코드를 만들까요? 이전 코드는 더 이상 쓸 수 없어요. 이미 승인된 사람은 그대로예요.")) void adminCall({ action: "rotate" }); }}>새로 만들기</button>
-              </div>
-            </div>
-            <span className="account-label">멤버 {admin?.members.length ?? 0}명</span>
-            <ul className="account-members">
-              {(admin?.members || []).map((member) => <li key={member.id}>
-                <div><b>{member.name || member.email}</b><span>{member.email} · {member.approved ? `오늘 정리 ${member.usedToday}회` : "승인 대기"}</span></div>
-                <button type="button" className="text-button" disabled={busy} onClick={() => {
-                  if (member.approved && !window.confirm(`${member.name || member.email}님의 승인을 취소할까요? 다시 쓰려면 초대 코드를 입력해야 해요.`)) return;
-                  void adminCall({ action: member.approved ? "revoke" : "approve", userId: member.id });
-                }}>{member.approved ? "승인 취소" : "승인"}</button>
-              </li>)}
-              {admin && !admin.members.length && <li className="account-empty">아직 초대한 사람이 없어요. 초대 코드와 사이트 주소를 보내 주세요.</li>}
-            </ul>
-          </div>}
-          {message && <p className="account-message" role="status">{message}</p>}
+          {account.owner && <button type="button" className="account-manage" onClick={() => { setOpen(false); setMembersOpen(true); }}>
+            <span>멤버 관리 · 초대 코드 발급</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>}
           <button type="button" className="account-signout" onClick={() => void signOut()}>로그아웃</button>
         </div>
       </>}
+      {account.owner && <MembersPanel open={membersOpen} onClose={() => setMembersOpen(false)} />}
     </div>
   );
 }

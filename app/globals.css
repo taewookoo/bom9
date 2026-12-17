@@ -689,3 +689,20 @@ a { color: inherit; }
 .legacy-card p { margin: 0; font-size: 15px; line-height: 1.6; }
 .legacy-card div { display: flex; gap: 8px; justify-content: flex-end; }
 .legacy-card .gate-primary { width: auto; height: 44px; padding: 0 18px; font-size: 15px; }
+
+/* Owner's member manager: per-person invite codes */
+.account-manage { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 14px; border-radius: 14px; background: var(--surface-3); color: var(--ink); font-size: 15px; font-weight: 600; }
+.account-manage:hover { background: var(--raised); }
+.account-manage svg { color: var(--muted); }
+.members-panel { z-index: 46; }
+.members-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 22px; padding: 4px 20px 24px; }
+.members-section { display: flex; flex-direction: column; gap: 10px; }
+.members-section h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.members-issue { display: flex; gap: 8px; }
+.members-issue input { flex: 1; min-width: 0; height: 48px; border: 0; outline: none; border-radius: 14px; padding: 0 14px; background: var(--surface-3); color: var(--ink); font-size: 15px; }
+.members-issue input:focus { box-shadow: 0 0 0 2px var(--accent); }
+.members-issue button { flex: none; height: 48px; padding: 0 22px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-size: 15px; font-weight: 700; }
+.members-issue button:disabled { opacity: 0.5; }
+.members-issued { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 16px; background: var(--surface-3); }
+.members-issued .account-code { font-size: 26px; }
+.members-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; }
