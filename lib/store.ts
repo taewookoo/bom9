@@ -270,9 +270,9 @@ async function legacyData() {
 }
 
 // Meetings recorded on this device before sign-in lived in the shared "bom9" database.
-// They are offered once, to whoever signs in here, and only moved on their say-so.
+// Only the owner recorded before accounts existed, so only the owner claims them, once per device.
 export async function legacyCount() {
-  if (!remote || window.localStorage.getItem(CLAIMED_KEY)) return 0;
+  if (!remote || window.localStorage.getItem(CLAIMED_KEY) === "imported") return 0;
   try {
     const { db, meetings } = await legacyData();
     db.close();
@@ -280,10 +280,6 @@ export async function legacyCount() {
   } catch {
     return 0;
   }
-}
-
-export function skipLegacy() {
-  window.localStorage.setItem(CLAIMED_KEY, "skipped");
 }
 
 export async function importLegacy() {

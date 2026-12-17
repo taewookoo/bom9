@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../lib/analysis-cleanup";
 import { DEMO_MEETINGS } from "../lib/demo-meetings";
-import { deleteAudio, hasPending, importLegacy, legacyCount, loadAudio, loadMeetings, loadTodos, pullRemote, pushNow, saveAudio, saveMeetings, saveTodos, skipLegacy } from "../lib/store";
+import { deleteAudio, hasPending, importLegacy, legacyCount, loadAudio, loadMeetings, loadTodos, pullRemote, pushNow, saveAudio, saveMeetings, saveTodos } from "../lib/store";
 import type { Account } from "../lib/account";
 import { AuthGate } from "./auth-gate";
 import { AccountMenu } from "./account-menu";
@@ -371,7 +371,6 @@ function MeetingApp({ account }: { account: Account | null }) {
   // Notion belongs to the owner's workspace; members keep meetings on the web only.
   const canNotion = Boolean(account?.owner);
   const [analyzeLeft, setAnalyzeLeft] = useState<number | null>(account?.analyzeLeft ?? null);
-  const [legacy, setLegacy] = useState(0);
   const [meetingTitle, setMeetingTitle] = useState("");
   const [meetingDate, setMeetingDate] = useState("");
   const [meetingTime, setMeetingTime] = useState("");
@@ -476,7 +475,20 @@ function MeetingApp({ account }: { account: Account | null }) {
       setMeetingTime(now.time);
       setMeetingTitle(suggestedMeetingTitle(now.date, repaired));
       if (!demo.current && repaired.length === 0 && !window.localStorage.getItem(TOUR_KEY)) setWelcome(true);
-      if (account && !demo.current) setLegacy(await legacyCount());
+      if (account?.owner && !demo.current && await legacyCount() > 0) {
+        const count = await importLegacy().catch(() => -1);
+        if (!active) return;
+        if (count < 0) {
+          setError("이 기기에 있던 이전 회의록을 가져오지 못했어요. 새로고침하면 다시 시도해요.");
+        } else {
+          const imported = repairAll(await loadMeetings<SavedMeeting>()).repaired;
+          meetingsRef.current = imported;
+          setMeetings(imported);
+          todosRef.current = await loadTodos<Todo>();
+          setTodos(todosRef.current);
+          setNotice(`이 기기에 있던 이전 회의록 ${count}개를 내 계정으로 가져왔어요.`);
+        }
+      }
     }
     void refreshMeetings(true);
     if (channel) channel.onmessage = () => void refreshMeetings(false);
@@ -1311,23 +1323,6 @@ function MeetingApp({ account }: { account: Account | null }) {
         {account && <AccountMenu account={account} analyzeLeft={analyzeLeft} />}
       </header>
 
-      {legacy > 0 && <div className="legacy-card" role="dialog" aria-label="이전 기록 가져오기">
-        <p>이 기기에 로그인 전에 저장한 회의록이 {legacy}개 있어요. 내 계정으로 가져올까요? 가져오면 다른 기기에서도 볼 수 있어요.</p>
-        <div>
-          <button type="button" className="text-button" onClick={() => { skipLegacy(); setLegacy(0); }}>가져오지 않기</button>
-          <button type="button" className="gate-primary" onClick={async () => {
-            setLegacy(0);
-            const count = await importLegacy().catch(() => -1);
-            if (count < 0) { setError("이전 기록을 가져오지 못했어요."); return; }
-            const imported = repairAll(await loadMeetings<SavedMeeting>()).repaired;
-            meetingsRef.current = imported;
-            setMeetings(imported);
-            todosRef.current = await loadTodos<Todo>();
-            setTodos(todosRef.current);
-            setNotice(`회의록 ${count}개를 내 계정으로 가져왔어요.`);
-          }}>가져오기</button>
-        </div>
-      </div>}
 
       <AskPanel
         open={askOpen}

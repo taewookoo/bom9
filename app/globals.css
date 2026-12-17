@@ -710,10 +710,6 @@ a { color: inherit; }
 .account-members .account-empty { font-size: 13px; line-height: 1.5; color: var(--muted); }
 .account-message { margin: 0; font-size: 13px; color: var(--accent); word-break: break-all; }
 .account-signout { height: 44px; border-radius: 14px; background: var(--surface-3); color: var(--ink-2); font-size: 14px; font-weight: 500; }
-.legacy-card { position: fixed; z-index: 55; left: 50%; bottom: 120px; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow), 0 0 0 1px var(--surface-3); }
-.legacy-card p { margin: 0; font-size: 15px; line-height: 1.6; }
-.legacy-card div { display: flex; gap: 8px; justify-content: flex-end; }
-.legacy-card .gate-primary { width: auto; height: 44px; padding: 0 18px; font-size: 15px; }
 
 /* Owner's member manager: per-person invite codes */
 .account-manage { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 14px; border-radius: 14px; background: var(--surface-3); color: var(--ink); font-size: 15px; font-weight: 600; }
