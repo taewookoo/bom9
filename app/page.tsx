@@ -9,6 +9,7 @@ import { TOUR_STEPS, Tour } from "./tour";
 import { StatusPill, TodoPage } from "./todo-page";
 import { linkMeetingTodos, newTodo, todoFor, type Todo, type TodoStatus } from "../lib/todos";
 import { CalendarPage } from "./calendar-page";
+import { AskPanel } from "./ask-panel";
 import { MEETING_TYPES, MEETING_TYPE_KEYS, meetingTypeOf, parseNames, type MeetingType } from "../lib/meeting-types";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
@@ -384,6 +385,7 @@ export default function Home() {
   const [welcome, setWelcome] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [clock, setClock] = useState(0);
+  const [askOpen, setAskOpen] = useState(false);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [todoSyncing, setTodoSyncing] = useState(false);
   const [memoOpen, setMemoOpen] = useState(false);
@@ -1268,7 +1270,23 @@ export default function Home() {
           <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={() => openTodos()}>To-do 리스트{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
           <button type="button" className={view === "calendar" ? "is-on" : ""} aria-current={view === "calendar" ? "page" : undefined} onClick={() => { setView("calendar"); setPanel(null); setVocabularyOpen(false); }}>캘린더</button>
         </nav>
+        <button type="button" className={`ask-toggle${askOpen ? " is-on" : ""}`} onClick={() => setAskOpen((open) => !open)} aria-expanded={askOpen} aria-label="회의에 물어보기">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z" /><path d="M9 11h.01M12 11h.01M15 11h.01" /></svg>
+          <span>회의에 물어보기</span>
+        </button>
       </header>
+
+      <AskPanel
+        open={askOpen}
+        meetings={meetings}
+        currentMeetingId={view === "detail" ? selectedId || undefined : undefined}
+        today={koreaDateParts().date}
+        onClose={() => setAskOpen(false)}
+        onOpenMeeting={(id) => {
+          openMeeting(id);
+          if (window.innerWidth <= 860) setAskOpen(false);
+        }}
+      />
 
       {view === "calendar" && loaded && <CalendarPage
         meetings={meetings}
