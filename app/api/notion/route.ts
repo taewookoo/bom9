@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { addUsage, overLimit, requireUser } from "../../../lib/server/guard";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../../../lib/analysis-cleanup";
 import { MEETING_TYPES, meetingTypeOf } from "../../../lib/meeting-types";
 import { getDataSource, notionFetch, ownedPage, sourceKeys, statusProperties, typeProperty, type DataSource } from "../../../lib/notion-server";
@@ -393,9 +394,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "회의록 데이터가 올바르지 않습니다." }, { status: 400 });
   }
 
+  const user = await requireUser(request);
+  if (user instanceof NextResponse) return user;
+
   if (meeting.mode === "analyze") {
+    const refusal = await overLimit(user, "analyze");
+    if (refusal) return refusal;
     try {
-      return NextResponse.json({ analysis: analysisOf({ ...meeting, ...await analyzeMeeting(meeting) }) });
+      const analysis = await analyzeMeeting(meeting);
+      if (!user.owner) await addUsage(user.id, "analyze");
+      return NextResponse.json({ analysis: analysisOf({ ...meeting, ...analysis }) });
     } catch (error) {
       return NextResponse.json({
         analysis: analysisOf({ ...meeting, ...fallbackAnalysis(meeting) }),
@@ -404,6 +412,8 @@ export async function POST(request: Request) {
     }
   }
 
+  // Notion is the owner's workspace: members keep their meetings on the web only.
+  if (!user.owner) return NextResponse.json({ error: "Notion 기록은 관리자만 쓸 수 있어요." }, { status: 403 });
   if (!apiKey || !meetingsSourceId) {
     return NextResponse.json({ error: "Notion 연동 환경변수가 설정되지 않았습니다." }, { status: 503 });
   }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { addUsage, overLimit, requireUser } from "../../../lib/server/guard";
 
 export const runtime = "nodejs";
 
@@ -15,6 +16,10 @@ function clip(value: unknown, limit: number) {
 export async function POST(request: Request) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "Claude API 키가 설정되지 않았습니다." }, { status: 503 });
+  const user = await requireUser(request);
+  if (user instanceof NextResponse) return user;
+  const refusal = await overLimit(user, "ask");
+  if (refusal) return refusal;
   const body = await request.json().catch(() => null) as Body | null;
   const question = clip(body?.question, 500).trim();
   if (!question) return NextResponse.json({ error: "질문을 입력해 주세요." }, { status: 400 });
@@ -77,6 +82,7 @@ export async function POST(request: Request) {
     const answer = typeof input?.answer === "string" ? input.answer.trim() : "";
     if (!answer) throw new Error(result?.stop_reason === "max_tokens" ? "답이 길어 중간에 잘렸어요. 질문을 좁혀 주세요." : "답을 만들지 못했어요.");
     const meetingIds = Array.isArray(input?.meeting_ids) ? input.meeting_ids.filter((id): id is string => typeof id === "string").slice(0, 6) : [];
+    if (!user.owner) await addUsage(user.id, "ask");
     return NextResponse.json({ answer, meetingIds });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "답을 만들지 못했어요." }, { status: 502 });

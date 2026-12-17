@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { cleanAnalysisText, cleanDate, recoverLeakedFields } from "../lib/analysis-cleanup";
 import { DEMO_MEETINGS } from "../lib/demo-meetings";
-import { deleteAudio, loadAudio, loadMeetings, loadTodos, saveAudio, saveMeetings, saveTodos } from "../lib/store";
+import { deleteAudio, hasPending, importLegacy, legacyCount, loadAudio, loadMeetings, loadTodos, pullRemote, pushNow, saveAudio, saveMeetings, saveTodos, skipLegacy } from "../lib/store";
+import type { Account } from "../lib/account";
+import { AuthGate } from "./auth-gate";
+import { AccountMenu } from "./account-menu";
 import { paragraphsOf, transcriptText, type Segment } from "../lib/transcript";
 import { TOUR_STEPS, Tour } from "./tour";
 import { StatusPill, TodoPage } from "./todo-page";
@@ -361,6 +364,14 @@ function CloseIcon() {
 }
 
 export default function Home() {
+  return <AuthGate render={(account) => <MeetingApp account={account} />} />;
+}
+
+function MeetingApp({ account }: { account: Account | null }) {
+  // Notion belongs to the owner's workspace; members keep meetings on the web only.
+  const canNotion = Boolean(account?.owner);
+  const [analyzeLeft, setAnalyzeLeft] = useState<number | null>(account?.analyzeLeft ?? null);
+  const [legacy, setLegacy] = useState(0);
   const [meetingTitle, setMeetingTitle] = useState("");
   const [meetingDate, setMeetingDate] = useState("");
   const [meetingTime, setMeetingTime] = useState("");
@@ -409,7 +420,7 @@ export default function Home() {
   const demo = useRef(false);
   const meetingsRef = useRef<SavedMeeting[]>([]);
   const todosRef = useRef<Todo[]>([]);
-  const todoNotionOff = useRef(false);
+  const todoNotionOff = useRef(!canNotion);
   const elapsedRef = useRef(0);
   const segmentsRef = useRef<Segment[]>([]);
   const interimStart = useRef<number | null>(null);
@@ -435,6 +446,10 @@ export default function Home() {
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("bom9");
     async function refreshMeetings(first: boolean) {
       demo.current = new URLSearchParams(window.location.search).has("demo");
+      if (first && account && !demo.current) {
+        const pulled = await pullRemote();
+        if (!pulled.ok) setNotice(pulled.status === 401 || pulled.status === 403 ? "로그인이 풀렸어요. 새로고침해 다시 로그인해 주세요." : "서버에 연결하지 못해 이 기기에 저장된 기록을 보여 드려요.");
+      }
       const loadedMeetings = repairAll(demo.current ? DEMO_MEETINGS as SavedMeeting[] : await loadMeetings<SavedMeeting>());
       const linked = demo.current ? { meetings: loadedMeetings.repaired, todos: demoTodos(), changed: false } : backfillTodos(loadedMeetings.repaired, await loadTodos<Todo>());
       if (!active) return;
@@ -461,6 +476,7 @@ export default function Home() {
       setMeetingTime(now.time);
       setMeetingTitle(suggestedMeetingTitle(now.date, repaired));
       if (!demo.current && repaired.length === 0 && !window.localStorage.getItem(TOUR_KEY)) setWelcome(true);
+      if (account && !demo.current) setLegacy(await legacyCount());
     }
     void refreshMeetings(true);
     if (channel) channel.onmessage = () => void refreshMeetings(false);
@@ -468,7 +484,7 @@ export default function Home() {
       active = false;
       channel?.close();
     };
-  }, []);
+  }, [account]);
 
   function persist(next: SavedMeeting[]) {
     meetingsRef.current = next;
@@ -615,7 +631,7 @@ export default function Home() {
   // Pushes renames made here to the Notion meeting pages and pulls renames made in
   // Notion. Runs after a rename, on load, when the tab regains focus, and every few minutes.
   async function syncMeetingTitles() {
-    if (demo.current || meetingTitleSync.current) return;
+    if (demo.current || !canNotion || meetingTitleSync.current) return;
     const linked = currentMeetings().filter((meeting) => meeting.notionState === "complete" && meeting.notionPageIds?.[0]);
     const pending = linked.filter((meeting) => meeting.notionTitle !== meeting.title);
     const recent = linked.filter((meeting) => meeting.notionTitle === meeting.title).slice(0, 30);
@@ -729,17 +745,23 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...saved, transcript: transcriptOf(saved), mode: "analyze" }),
       });
-      const result = await response.json().catch(() => ({})) as { error?: string; analysis?: Analysis; analysisWarning?: string };
+      const result = await response.json().catch(() => ({})) as { error?: string; analysis?: Analysis; analysisWarning?: string; limit?: boolean };
+      if (result.limit) setAnalyzeLeft(0);
       if (!response.ok || !result.analysis) throw new Error(result.error || "요점 정리에 실패했습니다.");
       const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
-      replaceMeeting({
+      const analyzed: SavedMeeting = {
         ...latest,
         ...(result.analysisWarning ? {} : result.analysis),
         meetingType: saved.meetingType,
-        notionState: "scheduled",
-        notionDueAt: notionDueTime(),
-      });
-      if (result.analysisWarning) setNotice(`요점 정리는 끝내지 못해 원문만 1분 뒤 Notion에 기록해요: ${result.analysisWarning}`);
+        notionState: canNotion ? "scheduled" : undefined,
+        notionDueAt: canNotion ? notionDueTime() : undefined,
+      };
+      replaceMeeting(analyzed);
+      if (!canNotion && !result.analysisWarning) {
+        persistTodos(linkMeetingTodos(todosRef.current, analyzed));
+        setAnalyzeLeft((left) => left === null ? null : Math.max(0, left - 1));
+      }
+      if (result.analysisWarning) setNotice(canNotion ? `요점 정리는 끝내지 못해 원문만 1분 뒤 Notion에 기록해요: ${result.analysisWarning}` : `요점 정리를 끝내지 못했어요: ${result.analysisWarning}`);
       return true;
     } catch (reason) {
       const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
@@ -751,7 +773,7 @@ export default function Home() {
 
   // Step 3: writes what the web shows now (edits included) to Notion, without calling Claude again.
   async function publishMeeting(id: string) {
-    if (demo.current || publishing.current.has(id)) return;
+    if (demo.current || !canNotion || publishing.current.has(id)) return;
     publishing.current.add(id);
     try {
       await publishClaimed(id);
@@ -859,7 +881,16 @@ export default function Home() {
     };
     tick();
     const interval = window.setInterval(tick, 1000);
-    return () => window.clearInterval(interval);
+    // Send unsaved changes to the server before the tab goes to the background or closes.
+    const flush = () => { if (document.visibilityState === "hidden") void pushNow(); };
+    document.addEventListener("visibilitychange", flush);
+    // A save that failed (offline, server down) is retried until it goes through.
+    const retry = window.setInterval(() => { if (hasPending()) void pushNow(); }, 30 * 1000);
+    return () => {
+      window.clearInterval(interval);
+      window.clearInterval(retry);
+      document.removeEventListener("visibilitychange", flush);
+    };
   }, [loaded]);
 
   useEffect(() => {
@@ -880,8 +911,10 @@ export default function Home() {
     if (demo.current) return;
     setError("");
     // With a summary in hand only the Notion write is retried; otherwise start from Claude.
-    if (hasAnalysis(meeting)) void publishMeeting(meeting.id);
-    else void analyzeMeeting(meeting);
+    if (hasAnalysis(meeting)) {
+      if (canNotion) void publishMeeting(meeting.id);
+      else replaceMeeting({ ...meeting, notionState: undefined });
+    } else void analyzeMeeting(meeting);
   }
 
   function moveTour(index: number) {
@@ -933,7 +966,8 @@ export default function Home() {
       setNotice("샘플 화면에서는 다시 분석하지 않아요.");
       return;
     }
-    const warning = !meeting.notionUrl ? "원문을 다시 분석할까요? 정리된 내용은 1분 뒤 Notion에 기록돼요."
+    const warning = !canNotion ? `원문을 다시 분석할까요?${analyzeLeft === null ? "" : ` 오늘 남은 정리 ${analyzeLeft}회 중 1회를 써요.`}`
+      : !meeting.notionUrl ? "원문을 다시 분석할까요? 정리된 내용은 1분 뒤 Notion에 기록돼요."
       : meeting.notionPageIds?.length ? "원문을 다시 분석할까요? 1분 뒤 Notion 페이지를 새로 만들고, 이전 페이지는 휴지통으로 옮겨요."
         : "원문을 다시 분석할까요? 1분 뒤 Notion 페이지를 새로 만들어요. 이 기록은 이전 페이지를 찾을 수 없어 직접 지워 주셔야 해요.";
     if (!window.confirm(warning)) return;
@@ -1274,7 +1308,26 @@ export default function Home() {
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z" /><path d="M9 11h.01M12 11h.01M15 11h.01" /></svg>
           <span>회의에 물어보기</span>
         </button>
+        {account && <AccountMenu account={account} analyzeLeft={analyzeLeft} />}
       </header>
+
+      {legacy > 0 && <div className="legacy-card" role="dialog" aria-label="이전 기록 가져오기">
+        <p>이 기기에 로그인 전에 저장한 회의록이 {legacy}개 있어요. 내 계정으로 가져올까요? 가져오면 다른 기기에서도 볼 수 있어요.</p>
+        <div>
+          <button type="button" className="text-button" onClick={() => { skipLegacy(); setLegacy(0); }}>가져오지 않기</button>
+          <button type="button" className="gate-primary" onClick={async () => {
+            setLegacy(0);
+            const count = await importLegacy().catch(() => -1);
+            if (count < 0) { setError("이전 기록을 가져오지 못했어요."); return; }
+            const imported = repairAll(await loadMeetings<SavedMeeting>()).repaired;
+            meetingsRef.current = imported;
+            setMeetings(imported);
+            todosRef.current = await loadTodos<Todo>();
+            setTodos(todosRef.current);
+            setNotice(`회의록 ${count}개를 내 계정으로 가져왔어요.`);
+          }}>가져오기</button>
+        </div>
+      </div>}
 
       <AskPanel
         open={askOpen}
@@ -1342,7 +1395,7 @@ export default function Home() {
               <div className="tile-top">
                 <div className={`tile-badge is-${state}`}>
                   {state === "analyzing" || state === "syncing" ? <span className="live-dot" /> : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>}
-                  {state === "complete" ? "Notion 기록됨" : state === "failed" ? "업로드 실패" : state === "analyzing" ? "정리하는 중" : state === "scheduled" ? "Notion 기록 대기" : state === "syncing" ? "Notion에 기록 중" : "미연동"}
+                  {state === "complete" ? "Notion 기록됨" : state === "failed" ? "업로드 실패" : state === "analyzing" ? "정리하는 중" : state === "scheduled" ? "Notion 기록 대기" : state === "syncing" ? "Notion에 기록 중" : canNotion ? "미연동" : "웹 저장"}
                 </div>
                 <TileArrow />
               </div>
@@ -1425,7 +1478,7 @@ export default function Home() {
             {detail.notionState === "analyzing" && <span className="badge is-syncing"><span className="live-dot" />정리하는 중</span>}
             {detail.notionState === "scheduled" && <span className="badge is-syncing">{secondsLeft(detail, clock)}초 뒤 Notion에 기록<button type="button" className="badge-action" onClick={() => cancelPublish(detail)}>취소</button></span>}
             {detail.notionState === "syncing" && <span className="badge is-syncing"><span className="live-dot" />Notion에 기록하는 중</span>}
-            {detail.notionState === "failed" && <button type="button" className="badge is-failed" onClick={() => retrySync(detail)}>업로드 실패 · 다시 시도</button>}
+            {detail.notionState === "failed" && <button type="button" className="badge is-failed" onClick={() => retrySync(detail)}>{canNotion || !hasAnalysis(detail) ? "정리·업로드 실패 · 다시 시도" : "다시 시도"}</button>}
           </div>
           <h1>{detail.title}</h1>
           {(detail.keywords?.length || 0) > 0 && <div className="keyword-row">{detail.keywords?.map((keyword) => <button type="button" className="keyword" key={keyword} onClick={() => { setQuery(keyword); setView("home"); }}>#{keyword}</button>)}</div>}
@@ -1509,7 +1562,7 @@ export default function Home() {
       {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기" data-tour="dock">
         <button type="button" className={panel === "memo" ? "is-on" : ""} onClick={() => setPanel(panel === "memo" ? null : "memo")}>메모 {detail.notes?.length || ""}</button>
         <button type="button" className={panel === "text" ? "is-on" : ""} onClick={() => setPanel(panel === "text" ? null : "text")}>{detailAudio ? "원문·녹음" : "원문"}</button>
-        {detail.notionUrl ? <a className="dock-primary" href={detail.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a> : <button type="button" className="dock-primary" onClick={() => retrySync(detail)} disabled={isBusy(detail)}>{detail.notionState === "scheduled" ? "지금 Notion에 기록" : "Notion에 기록"}</button>}
+        {!canNotion ? (detail.notionState === "failed" && <button type="button" className="dock-primary" onClick={() => retrySync(detail)}>다시 정리</button>) : detail.notionUrl ? <a className="dock-primary" href={detail.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a> : <button type="button" className="dock-primary" onClick={() => retrySync(detail)} disabled={isBusy(detail)}>{detail.notionState === "scheduled" ? "지금 Notion에 기록" : "Notion에 기록"}</button>}
       </div>}
 
       {detail && panel && <aside className="sheet side-sheet" aria-label="상세 내용" data-tour="sheet">

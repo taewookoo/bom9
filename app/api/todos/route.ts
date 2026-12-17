@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUser } from "../../../lib/server/guard";
 import { getDataSource, notionFetch, inSources, ownedPage, pageFields, sourceKeys, pageStatus, readNotes, statusProperties, typeProperty, writeNotes, type NotionPage } from "../../../lib/notion-server";
 import type { TodoStatus } from "../../../lib/todos";
 
@@ -22,6 +23,8 @@ function asDate(value?: string) {
 }
 
 export async function POST(request: Request) {
+  const owner = await requireUser(request, "owner");
+  if (owner instanceof NextResponse) return owner;
   const sourceId = process.env.NOTION_ACTIONS_DATA_SOURCE_ID;
   if (!process.env.NOTION_API_KEY || !sourceId) {
     return NextResponse.json({ error: "Notion 할 일 데이터베이스가 설정되지 않았습니다." }, { status: 503 });

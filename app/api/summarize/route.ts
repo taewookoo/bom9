@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUser } from "../../../lib/server/guard";
 
 export const runtime = "nodejs";
 
@@ -32,6 +33,8 @@ const schema = {
 };
 
 export async function POST(request: Request) {
+  const owner = await requireUser(request, "owner");
+  if (owner instanceof NextResponse) return owner;
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "서버에 OPENAI_API_KEY가 설정되지 않았습니다." }, { status: 503 });
 

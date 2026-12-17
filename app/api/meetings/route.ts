@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUser } from "../../../lib/server/guard";
 import { getDataSource, notionFetch, inSources, pageFields, sourceKeys, typeProperty, type NotionPage } from "../../../lib/notion-server";
 
 export const runtime = "nodejs";
@@ -13,6 +14,8 @@ type Result = { title: string; url?: string; removed: boolean };
 // Notion when it differs; one without is only read, so the app can pick up a rename
 // made in Notion.
 export async function POST(request: Request) {
+  const owner = await requireUser(request, "owner");
+  if (owner instanceof NextResponse) return owner;
   const sourceId = process.env.NOTION_MEETINGS_DATA_SOURCE_ID;
   if (!process.env.NOTION_API_KEY || !sourceId) {
     return NextResponse.json({ error: "Notion 연동 환경변수가 설정되지 않았습니다." }, { status: 503 });

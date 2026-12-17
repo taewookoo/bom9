@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUser } from "../../../lib/server/guard";
 
 export const runtime = "nodejs";
 
@@ -6,6 +7,8 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["audio/mpeg", "audio/mp3", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/wav", "audio/x-wav", "audio/webm", "audio/ogg"]);
 
 export async function POST(request: Request) {
+  const owner = await requireUser(request, "owner");
+  if (owner instanceof NextResponse) return owner;
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "서버에 OPENAI_API_KEY가 설정되지 않았습니다." }, { status: 503 });
 
