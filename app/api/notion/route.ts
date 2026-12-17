@@ -27,6 +27,9 @@ type MeetingPayload = {
   conclusion?: string;
   keywords?: string[];
   replacePageIds?: string[];
+  // analyze: Claude only, nothing written to Notion. publish: write the analysis the
+  // client already holds, no Claude call. Omitted: both, as older clients expect.
+  mode?: "analyze" | "publish";
 };
 
 type WorkUpdate = { title: string; details: string[] };
@@ -368,30 +371,57 @@ async function createPage(dataSourceId: string, properties: Record<string, unkno
   return page;
 }
 
+function analysisOf(record: MeetingPayload) {
+  return {
+    summary: record.summary,
+    decisions: record.decisions,
+    workUpdates: record.workUpdates || [],
+    scheduleItems: record.scheduleItems || [],
+    actionItems: record.actionItems,
+    conclusion: record.conclusion || record.summary,
+    keywords: record.keywords || [],
+  };
+}
+
 export async function POST(request: Request) {
   const apiKey = process.env.NOTION_API_KEY;
   const meetingsSourceId = process.env.NOTION_MEETINGS_DATA_SOURCE_ID;
   const actionsSourceId = process.env.NOTION_ACTIONS_DATA_SOURCE_ID;
-  if (!apiKey || !meetingsSourceId) {
-    return NextResponse.json({ error: "Notion 연동 환경변수가 설정되지 않았습니다." }, { status: 503 });
-  }
 
   const meeting = await request.json().catch(() => null) as MeetingPayload | null;
   if (!meeting?.title || !meeting.summary || !Array.isArray(meeting.actionItems) || !Array.isArray(meeting.decisions)) {
     return NextResponse.json({ error: "회의록 데이터가 올바르지 않습니다." }, { status: 400 });
   }
 
+  if (meeting.mode === "analyze") {
+    try {
+      return NextResponse.json({ analysis: analysisOf({ ...meeting, ...await analyzeMeeting(meeting) }) });
+    } catch (error) {
+      return NextResponse.json({
+        analysis: analysisOf({ ...meeting, ...fallbackAnalysis(meeting) }),
+        analysisWarning: error instanceof Error ? error.message : "Claude 분석에 실패했습니다.",
+      });
+    }
+  }
+
+  if (!apiKey || !meetingsSourceId) {
+    return NextResponse.json({ error: "Notion 연동 환경변수가 설정되지 않았습니다." }, { status: 503 });
+  }
+
   try {
     const meetingSource = await getDataSource(meetingsSourceId);
     let analysis = fallbackAnalysis(meeting);
     let analysisWarning = "";
-    try {
-      analysis = await analyzeMeeting(meeting);
-    } catch (error) {
-      analysisWarning = error instanceof Error ? error.message : "Claude 분석에 실패했습니다.";
+    if (meeting.mode !== "publish") {
+      try {
+        analysis = await analyzeMeeting(meeting);
+      } catch (error) {
+        analysisWarning = error instanceof Error ? error.message : "Claude 분석에 실패했습니다.";
+      }
     }
 
-    const record: MeetingPayload = { ...meeting, ...analysis };
+    // On publish the client's analysis (possibly edited on the web) wins over the fallback.
+    const record: MeetingPayload = meeting.mode === "publish" ? { ...meeting, ...analysis, ...analysisOf({ ...analysis, ...meeting }) } : { ...meeting, ...analysis };
     const [workTitle, scheduleTitle, actionTitle, conclusionTitle] = MEETING_TYPES[meetingTypeOf(record.meetingType)].sections;
     const attendeeNames = (record.attendees || []).filter((name) => typeof name === "string" && name.trim()).slice(0, 20);
     const meetingPage = await createPage(meetingsSourceId, pageProperties(meetingSource, record.title, meetingDateTime(record.meetingDate, record.meetingTime)), [
@@ -459,15 +489,7 @@ export async function POST(request: Request) {
       actionPageIds,
       actionPageUrls,
       actionCount,
-      analysis: {
-        summary: record.summary,
-        decisions: record.decisions,
-        workUpdates: record.workUpdates || [],
-        scheduleItems: record.scheduleItems || [],
-        actionItems: record.actionItems,
-        conclusion: record.conclusion || record.summary,
-        keywords: record.keywords || [],
-      },
+      analysis: analysisOf(record),
       analysisWarning: analysisWarning || undefined,
     });
   } catch (error) {

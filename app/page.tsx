@@ -42,7 +42,10 @@ type SavedMeeting = Minutes & {
   conclusion?: string;
   keywords?: string[];
   segments?: Segment[];
-  notionState?: "syncing" | "complete" | "failed";
+  // analyzing: Claude is summarising. scheduled: shown on the web, written to Notion at
+  // notionDueAt. syncing: Notion write in flight.
+  notionState?: "analyzing" | "scheduled" | "syncing" | "complete" | "failed";
+  notionDueAt?: number;
   notionUrl?: string;
   notionPageIds?: string[];
   // The title Notion last confirmed; when it differs from title, the next sync pushes the rename.
@@ -243,12 +246,35 @@ function meetingDateTime(meetingDate: string, meetingTime: string) {
   return new Date(`${meetingDate}T${meetingTime}:00+09:00`).toISOString();
 }
 
+// Delay between showing the summary on the web and writing it to Notion, so it can be read
+// and corrected first.
+const NOTION_DELAY_MS = 60 * 1000;
+
+function isBusy(meeting: SavedMeeting) {
+  return meeting.notionState === "analyzing" || meeting.notionState === "syncing";
+}
+
+function notionDueTime() {
+  return Date.now() + NOTION_DELAY_MS;
+}
+
+// clock is refreshed every second only while something is scheduled, so it can lag a tick.
+function secondsLeft(meeting: SavedMeeting, now: number) {
+  return Math.min(NOTION_DELAY_MS / 1000, Math.max(0, Math.ceil(((meeting.notionDueAt || 0) - now) / 1000)));
+}
+
+async function withMeetingLock<T>(id: string, fallback: T, run: () => Promise<T>) {
+  // Two open tabs must not both write the same meeting to Notion.
+  if (typeof navigator === "undefined" || !navigator.locks) return run();
+  return navigator.locks.request(`pivot-notion-${id}`, { ifAvailable: true }, (lock) => lock ? run() : fallback);
+}
+
 function hasAnalysis(meeting: SavedMeeting) {
   return Boolean(meeting.summary) && meeting.summary !== RAW_SUMMARY && meeting.summary !== EMPTY_SUMMARY;
 }
 
 function cardGist(meeting: SavedMeeting) {
-  if (meeting.notionState === "syncing") return "요점을 정리하는 중이에요.";
+  if (meeting.notionState === "analyzing") return "요점을 정리하는 중이에요.";
   if (hasAnalysis(meeting)) return meeting.summary;
   return meeting.summary === EMPTY_SUMMARY ? "음성 인식 결과 없이 저장됐어요." : "원문만 저장됐어요.";
 }
@@ -357,6 +383,7 @@ export default function Home() {
   const [tour, setTour] = useState<number | null>(null);
   const [welcome, setWelcome] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [clock, setClock] = useState(0);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [todoSyncing, setTodoSyncing] = useState(false);
   const [memoOpen, setMemoOpen] = useState(false);
@@ -389,6 +416,8 @@ export default function Home() {
   const attendeesRef = useRef<string[]>([]);
   const todoCreates = useRef(new Map<string, Promise<unknown>>());
   const meetingTitleSync = useRef(false);
+  const publishRef = useRef<(id: string) => void>(() => undefined);
+  const publishing = useRef(new Set<string>());
   const syncTitlesRef = useRef<() => void>(() => undefined);
   const saveRef = useRef<(transcript: string, recorded: File) => void>(() => undefined);
   const viewRef = useRef<View>("home");
@@ -407,7 +436,9 @@ export default function Home() {
       const loadedMeetings = repairAll(demo.current ? DEMO_MEETINGS as SavedMeeting[] : await loadMeetings<SavedMeeting>());
       const linked = demo.current ? { meetings: loadedMeetings.repaired, todos: demoTodos(), changed: false } : backfillTodos(loadedMeetings.repaired, await loadTodos<Todo>());
       if (!active) return;
-      const repaired = linked.meetings;
+      // A tab closed mid-request leaves a meeting stuck; on a fresh load offer a retry instead.
+      const repaired = first && !demo.current ? linked.meetings.map((meeting) => isBusy(meeting) ? { ...meeting, notionState: "failed" as const } : meeting) : linked.meetings;
+      if (repaired.some((meeting, index) => meeting !== linked.meetings[index])) linked.changed = true;
       if ((loadedMeetings.changed || linked.changed) && !demo.current) void saveMeetings(repaired);
       if (linked.changed && !demo.current) void saveTodos(linked.todos);
       meetingsRef.current = repaired;
@@ -686,29 +717,90 @@ export default function Home() {
     setLiveNotes((notes) => notes.filter((note) => note.id !== id));
   }
 
-  async function syncMeeting(saved: SavedMeeting) {
-    replaceMeeting({ ...saved, notionState: "syncing" });
+  // Step 2: Claude summarises the transcript already saved on the web, the result is
+  // shown here, and the Notion write is scheduled NOTION_DELAY_MS later.
+  async function analyzeMeeting(saved: SavedMeeting) {
+    replaceMeeting({ ...saved, notionState: "analyzing", notionDueAt: undefined });
     try {
       const response = await fetch("/api/notion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...saved, transcript: transcriptOf(saved), replacePageIds: saved.notionPageIds }),
+        body: JSON.stringify({ ...saved, transcript: transcriptOf(saved), mode: "analyze" }),
       });
-      const result = (await response.json()) as { error?: string; meetingUrl?: string; pageIds?: string[]; actionPageIds?: (string | null)[]; actionPageUrls?: (string | null)[]; analysis?: Analysis; analysisWarning?: string };
-      if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
-      // A rename made while Notion was writing must survive; the next title sync pushes it.
+      const result = await response.json().catch(() => ({})) as { error?: string; analysis?: Analysis; analysisWarning?: string };
+      if (!response.ok || !result.analysis) throw new Error(result.error || "요점 정리에 실패했습니다.");
       const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
-      const done: SavedMeeting = { ...saved, ...result.analysis, title: latest.title, notionTitle: saved.title, notionState: "complete", notionUrl: result.meetingUrl, notionPageIds: result.pageIds, actionPageIds: result.actionPageIds, actionPageUrls: result.actionPageUrls, todosLinked: true };
-      replaceMeeting(done);
-      if (!result.analysisWarning) persistTodos(linkMeetingTodos(todosRef.current, done));
-      if (result.analysisWarning) setNotice(`Notion에는 기록했지만 요점 정리는 끝내지 못했어요: ${result.analysisWarning}`);
+      replaceMeeting({
+        ...latest,
+        ...(result.analysisWarning ? {} : result.analysis),
+        meetingType: saved.meetingType,
+        notionState: "scheduled",
+        notionDueAt: notionDueTime(),
+      });
+      if (result.analysisWarning) setNotice(`요점 정리는 끝내지 못해 원문만 1분 뒤 Notion에 기록해요: ${result.analysisWarning}`);
       return true;
     } catch (reason) {
       const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
-      replaceMeeting({ ...saved, title: latest.title, notionState: "failed" });
-      setError(reason instanceof Error ? reason.message : "Notion 기록에 실패했습니다.");
+      replaceMeeting({ ...latest, notionState: "failed", notionDueAt: undefined });
+      setError(reason instanceof Error ? reason.message : "요점 정리에 실패했습니다.");
       return false;
     }
+  }
+
+  // Step 3: writes what the web shows now (edits included) to Notion, without calling Claude again.
+  async function publishMeeting(id: string) {
+    if (demo.current || publishing.current.has(id)) return;
+    publishing.current.add(id);
+    try {
+      await publishClaimed(id);
+    } finally {
+      publishing.current.delete(id);
+    }
+  }
+
+  async function publishClaimed(id: string) {
+    const claimed = await withMeetingLock(id, false, async () => {
+      const stored = (await loadMeetings<SavedMeeting>()).find((item) => item.id === id);
+      const current = currentMeetings().find((item) => item.id === id);
+      if (!current || isBusy(current) || current.notionState === "complete") return false;
+      if (stored && (isBusy(stored) || stored.notionState === "complete")) return false;
+      const next = currentMeetings().map((item) => item.id === id ? { ...item, notionState: "syncing" as const, notionDueAt: undefined } : item);
+      meetingsRef.current = next;
+      setMeetings(next);
+      await saveMeetings(next);
+      if (typeof BroadcastChannel !== "undefined") {
+        const channel = new BroadcastChannel("bom9");
+        channel.postMessage("meetings");
+        channel.close();
+      }
+      return true;
+    });
+    if (!claimed) return;
+    const saved = currentMeetings().find((item) => item.id === id);
+    if (!saved) return;
+    try {
+      const response = await fetch("/api/notion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...saved, transcript: transcriptOf(saved), replacePageIds: saved.notionPageIds, mode: "publish" }),
+      });
+      const result = await response.json().catch(() => ({})) as { error?: string; meetingUrl?: string; pageIds?: string[]; actionPageIds?: (string | null)[]; actionPageUrls?: (string | null)[] };
+      if (!response.ok) throw new Error(result.error || "Notion 기록에 실패했습니다.");
+      // A rename made while Notion was writing must survive; the title sync pushes it.
+      const latest = currentMeetings().find((item) => item.id === id) || saved;
+      const done: SavedMeeting = { ...latest, notionTitle: saved.title, notionState: "complete", notionDueAt: undefined, notionUrl: result.meetingUrl, notionPageIds: result.pageIds, actionPageIds: result.actionPageIds, actionPageUrls: result.actionPageUrls, todosLinked: true };
+      replaceMeeting(done);
+      if (hasAnalysis(done)) persistTodos(linkMeetingTodos(todosRef.current, done));
+    } catch (reason) {
+      const latest = currentMeetings().find((item) => item.id === id) || saved;
+      replaceMeeting({ ...latest, notionState: "failed", notionDueAt: undefined });
+      setError(reason instanceof Error ? reason.message : "Notion 기록에 실패했습니다.");
+    }
+  }
+
+  function cancelPublish(meeting: SavedMeeting) {
+    replaceMeeting({ ...meeting, notionState: undefined, notionDueAt: undefined });
+    setNotice("Notion 기록을 멈췄어요. 준비되면 'Notion에 기록'을 눌러 주세요.");
   }
 
   async function saveToNotion(transcript: string, recorded: File) {
@@ -735,7 +827,7 @@ export default function Home() {
       vocabulary: vocabularyRef.current,
       meetingType,
       attendees: attendeesRef.current,
-      notionState: "syncing",
+      notionState: "analyzing",
     };
     persist([saved, ...currentMeetings()]);
     if (recorded.size) void saveAudio(saved.id, recorded).catch(() => setNotice("녹음 파일을 이 브라우저에 보관하지 못했어요. 저장 공간을 확인해 주세요."));
@@ -744,14 +836,29 @@ export default function Home() {
     setMeetingDate(now.date);
     setMeetingTime(now.time);
     setMeetingTitle(suggestedMeetingTitle(now.date, currentMeetings()));
-    const ok = await syncMeeting(saved);
+    // Step 1 is done: the full transcript is saved on the web before Claude sees it.
+    const ok = await analyzeMeeting(saved);
     if (ok && viewRef.current === "home") openMeeting(saved.id);
   }
   useEffect(() => {
     viewRef.current = view;
     saveRef.current = (transcript, recorded) => void saveToNotion(transcript, recorded);
     syncTitlesRef.current = () => void syncMeetingTitles();
+    publishRef.current = (id) => void publishMeeting(id);
   });
+
+  useEffect(() => {
+    if (!loaded) return;
+    const tick = () => {
+      const now = Date.now();
+      const scheduled = meetingsRef.current.filter((meeting) => meeting.notionState === "scheduled");
+      if (scheduled.length) setClock(now);
+      scheduled.filter((meeting) => (meeting.notionDueAt || 0) <= now).forEach((meeting) => publishRef.current(meeting.id));
+    };
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [loaded]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -770,7 +877,9 @@ export default function Home() {
   function retrySync(meeting: SavedMeeting) {
     if (demo.current) return;
     setError("");
-    void syncMeeting(meeting);
+    // With a summary in hand only the Notion write is retried; otherwise start from Claude.
+    if (hasAnalysis(meeting)) void publishMeeting(meeting.id);
+    else void analyzeMeeting(meeting);
   }
 
   function moveTour(index: number) {
@@ -822,10 +931,12 @@ export default function Home() {
       setNotice("샘플 화면에서는 다시 분석하지 않아요.");
       return;
     }
-    const warning = !meeting.notionUrl ? "원문을 다시 분석해 Notion에 기록할까요?"
-      : meeting.notionPageIds?.length ? "원문을 다시 분석해 Notion 페이지를 새로 만들고, 이전 페이지는 휴지통으로 옮길까요?"
-        : "원문을 다시 분석해 Notion 페이지를 새로 만들까요? 이 기록은 이전 페이지를 찾을 수 없어 직접 지워 주셔야 해요.";
-    if (window.confirm(warning)) retrySync(meeting);
+    const warning = !meeting.notionUrl ? "원문을 다시 분석할까요? 정리된 내용은 1분 뒤 Notion에 기록돼요."
+      : meeting.notionPageIds?.length ? "원문을 다시 분석할까요? 1분 뒤 Notion 페이지를 새로 만들고, 이전 페이지는 휴지통으로 옮겨요."
+        : "원문을 다시 분석할까요? 1분 뒤 Notion 페이지를 새로 만들어요. 이 기록은 이전 페이지를 찾을 수 없어 직접 지워 주셔야 해요.";
+    if (!window.confirm(warning)) return;
+    setError("");
+    void analyzeMeeting(meeting);
   }
 
   function changeMeetingType(meeting: SavedMeeting, value: MeetingType) {
@@ -837,7 +948,7 @@ export default function Home() {
     const note = meeting.notionPageIds?.length ? " 이전 Notion 페이지는 휴지통으로 옮겨요." : "";
     if (!window.confirm(`'${label}' 형식으로 다시 분석할까요?${note}`)) return;
     setError("");
-    void syncMeeting({ ...meeting, meetingType: value });
+    void analyzeMeeting({ ...meeting, meetingType: value });
   }
 
   function printMeeting() {
@@ -1212,8 +1323,8 @@ export default function Home() {
             return <button type="button" className="tile" key={meeting.id} onClick={() => openMeeting(meeting.id)} data-tour={index === 0 ? "cards" : undefined}>
               <div className="tile-top">
                 <div className={`tile-badge is-${state}`}>
-                  {state === "syncing" ? <span className="live-dot" /> : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>}
-                  {state === "complete" ? "Notion 기록됨" : state === "failed" ? "업로드 실패" : state === "syncing" ? "정리하는 중" : "미연동"}
+                  {state === "analyzing" || state === "syncing" ? <span className="live-dot" /> : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>}
+                  {state === "complete" ? "Notion 기록됨" : state === "failed" ? "업로드 실패" : state === "analyzing" ? "정리하는 중" : state === "scheduled" ? "Notion 기록 대기" : state === "syncing" ? "Notion에 기록 중" : "미연동"}
                 </div>
                 <TileArrow />
               </div>
@@ -1268,7 +1379,7 @@ export default function Home() {
           <div className="tool-row" data-tour="tools">
             {hasAnalysis(detail) && detail.transcript && <label className="type-select">
               <span className="sr-only">회의 유형</span>
-              <select value={meetingTypeOf(detail.meetingType)} disabled={detail.notionState === "syncing"} onChange={(event) => changeMeetingType(detail, event.target.value as MeetingType)}>
+              <select value={meetingTypeOf(detail.meetingType)} disabled={isBusy(detail)} onChange={(event) => changeMeetingType(detail, event.target.value as MeetingType)}>
                 {MEETING_TYPE_KEYS.map((key) => <option key={key} value={key}>{MEETING_TYPES[key].label}</option>)}
               </select>
             </label>}
@@ -1284,7 +1395,7 @@ export default function Home() {
               </>}
             </span>
             {detailAudio && <button type="button" className="text-button" onClick={() => download(detailAudio.blob, `${detail.title.replace(/[\\/:*?"<>|]/g, "-") || "meeting"}.${fileExtension(detailAudio.blob.type)}`)}>녹음 파일</button>}
-            {detail.transcript && detail.summary !== EMPTY_SUMMARY && <button type="button" className="text-button" onClick={() => reanalyze(detail)} disabled={detail.notionState === "syncing"}>다시 분석</button>}
+            {detail.transcript && detail.summary !== EMPTY_SUMMARY && <button type="button" className="text-button" onClick={() => reanalyze(detail)} disabled={isBusy(detail)}>다시 분석</button>}
             <button type="button" className="text-button" onClick={() => renameMeeting(detail.id)}>이름 수정</button>
             <button type="button" className="text-button is-danger" onClick={() => deleteMeeting(detail.id)}>삭제</button>
           </div>
@@ -1293,12 +1404,14 @@ export default function Home() {
           <div className="meta-row">
             <span>{formatWhen(detail.meetingDate, detail.meetingTime)}{detail.duration ? ` · ${formatLength(detail.duration)}` : ""} · {MEETING_TYPES[meetingTypeOf(detail.meetingType)].label}{detail.attendees?.length ? ` · ${detail.attendees.join(", ")}` : ""}</span>
             {detail.notionState === "complete" && <span className="badge is-complete">Notion 기록됨</span>}
-            {detail.notionState === "syncing" && <span className="badge is-syncing">정리하는 중</span>}
+            {detail.notionState === "analyzing" && <span className="badge is-syncing"><span className="live-dot" />정리하는 중</span>}
+            {detail.notionState === "scheduled" && <span className="badge is-syncing">{secondsLeft(detail, clock)}초 뒤 Notion에 기록<button type="button" className="badge-action" onClick={() => cancelPublish(detail)}>취소</button></span>}
+            {detail.notionState === "syncing" && <span className="badge is-syncing"><span className="live-dot" />Notion에 기록하는 중</span>}
             {detail.notionState === "failed" && <button type="button" className="badge is-failed" onClick={() => retrySync(detail)}>업로드 실패 · 다시 시도</button>}
           </div>
           <h1>{detail.title}</h1>
           {(detail.keywords?.length || 0) > 0 && <div className="keyword-row">{detail.keywords?.map((keyword) => <button type="button" className="keyword" key={keyword} onClick={() => { setQuery(keyword); setView("home"); }}>#{keyword}</button>)}</div>}
-          <p className="lead">{detail.notionState === "syncing" ? "Claude가 회의 원문을 읽고 요점을 정리하고 있어요. 잠시만 기다려 주세요." : hasAnalysis(detail) ? detail.summary : cardGist(detail)}</p>
+          <p className="lead">{detail.notionState === "analyzing" ? "Claude가 회의 원문을 읽고 요점을 정리하고 있어요. 잠시만 기다려 주세요." : hasAnalysis(detail) ? detail.summary : cardGist(detail)}</p>
         </div>
         {hasAnalysis(detail) && <>
           <section className="block">
@@ -1378,7 +1491,7 @@ export default function Home() {
       {detail && !recording && <div className="dock" role="region" aria-label="자세히 보기" data-tour="dock">
         <button type="button" className={panel === "memo" ? "is-on" : ""} onClick={() => setPanel(panel === "memo" ? null : "memo")}>메모 {detail.notes?.length || ""}</button>
         <button type="button" className={panel === "text" ? "is-on" : ""} onClick={() => setPanel(panel === "text" ? null : "text")}>{detailAudio ? "원문·녹음" : "원문"}</button>
-        {detail.notionUrl ? <a className="dock-primary" href={detail.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a> : <button type="button" className="dock-primary" onClick={() => retrySync(detail)} disabled={detail.notionState === "syncing"}>Notion에 기록</button>}
+        {detail.notionUrl ? <a className="dock-primary" href={detail.notionUrl} target="_blank" rel="noreferrer">Notion 열기</a> : <button type="button" className="dock-primary" onClick={() => retrySync(detail)} disabled={isBusy(detail)}>{detail.notionState === "scheduled" ? "지금 Notion에 기록" : "Notion에 기록"}</button>}
       </div>}
 
       {detail && panel && <aside className="sheet side-sheet" aria-label="상세 내용" data-tour="sheet">
