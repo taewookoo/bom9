@@ -677,6 +677,9 @@ a { color: inherit; }
 .gate-card h1 span { font-size: 14px; font-weight: 500; letter-spacing: -0.02em; color: var(--muted); }
 .gate-lead { margin: 0 0 12px; font-size: 16px; color: var(--ink-2); }
 .gate-note { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); }
+/* Korean wraps between words, not mid-word; a long email may still break anywhere. */
+.gate-lead, .gate-note, .gate-error { word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.gate-email { font-weight: 500; color: var(--ink-2); }
 .gate-error { margin: 0; font-size: 14px; color: var(--danger); }
 .gate-google, .gate-primary { width: 100%; height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; border-radius: 16px; font-size: 16px; font-weight: 700; text-decoration: none; }
 .gate-google { background: var(--ink); color: #111214; }
