@@ -19,8 +19,8 @@ android {
         applicationId = "kr.it.pivot.meeting"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -52,4 +52,5 @@ android {
 
 dependencies {
     implementation("androidx.browser:browser:1.8.0")
+    testImplementation("junit:junit:4.13.2")
 }

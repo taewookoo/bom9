@@ -49,6 +49,39 @@ async function upload(blob: Blob, type: string, index: number, prompt: string): 
   throw new Error(lastError || "음성을 글자로 바꾸지 못했어요.");
 }
 
+// Quiet voices (someone far from the phone, a soft speaker) are lifted before the pieces are
+// recorded. The compressor evens out loud and soft speech and, per the Web Audio spec, adds its own
+// makeup gain (about 18 dB with these settings), so the extra gain stays small to spare the hiss;
+// a hard limiter keeps peaks from clipping. Without Web Audio the microphone goes through untouched.
+function boostVoice(stream: MediaStream): { stream: MediaStream; close: () => void } {
+  const Context = typeof window === "undefined" ? undefined : window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Context) return { stream, close: () => undefined };
+  try {
+    const context = new Context();
+    const source = context.createMediaStreamSource(stream);
+    const even = context.createDynamicsCompressor();
+    even.threshold.value = -40;
+    even.knee.value = 18;
+    even.ratio.value = 4;
+    even.attack.value = 0.005;
+    even.release.value = 0.3;
+    const lift = context.createGain();
+    lift.gain.value = 1.4;
+    const limit = context.createDynamicsCompressor();
+    limit.threshold.value = -4;
+    limit.knee.value = 0;
+    limit.ratio.value = 20;
+    limit.attack.value = 0.001;
+    limit.release.value = 0.1;
+    const out = context.createMediaStreamDestination();
+    source.connect(even).connect(lift).connect(limit).connect(out);
+    void context.resume().catch(() => undefined);
+    return { stream: out.stream, close: () => void context.close().catch(() => undefined) };
+  } catch {
+    return { stream, close: () => undefined };
+  }
+}
+
 export class ChunkTranscriber {
   private recorder: MediaRecorder | null = null;
   private jobs: Promise<ChunkText>[] = [];
@@ -57,7 +90,11 @@ export class ChunkTranscriber {
   private cancelled = false;
   private lastTick = 0;
 
-  constructor(private stream: MediaStream, private prompt: () => string) {}
+  private boosted: { stream: MediaStream; close: () => void };
+
+  constructor(stream: MediaStream, private prompt: () => string) {
+    this.boosted = boostVoice(stream);
+  }
 
   start(at: number) {
     this.lastTick = at;
@@ -91,17 +128,21 @@ export class ChunkTranscriber {
         last.stop();
       })
       : Promise.resolve();
-    return stopped.then(() => Promise.all(this.jobs)).then((pieces) => pieces.sort((a, b) => a.index - b.index));
+    return stopped.then(() => {
+      this.boosted.close();
+      return Promise.all(this.jobs);
+    }).then((pieces) => pieces.sort((a, b) => a.index - b.index));
   }
 
   cancel() {
     this.cancelled = true;
     if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop();
     this.recorder = null;
+    this.boosted.close();
   }
 
   private begin(at: number) {
-    const recorder = new MediaRecorder(this.stream, recorderOptions());
+    const recorder = new MediaRecorder(this.boosted.stream, recorderOptions());
     const parts: Blob[] = [];
     const index = this.index++;
     const start = at;

@@ -1,7 +1,6 @@
 package kr.it.pivot.meeting
 
 import android.content.Context
-import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -30,7 +29,7 @@ object RecorderEngine {
     private val uploads = Executors.newSingleThreadExecutor()
     private lateinit var app: Context
 
-    private var recorder: MediaRecorder? = null
+    private var capture: VoiceCapture? = null
     private var sessionId: String? = null
     private var startedAt = 0L
     private var paused = false
@@ -93,10 +92,19 @@ object RecorderEngine {
         elapsedBefore = 0
         runningSince = SystemClock.elapsedRealtime()
         chunkIndex = 0
-        if (!beginChunk()) {
+        val mic = VoiceCapture()
+        if (!mic.start()) {
             sessionId = null
             dir.deleteRecursively()
-            return "마이크를 열지 못했어요. 마이크 권한을 확인해 주세요."
+            return "마이크를 열지 못했어요. 다른 앱이 마이크를 쓰고 있지 않은지, 마이크 권한을 확인해 주세요."
+        }
+        capture = mic
+        if (!beginChunk()) {
+            mic.stop()
+            capture = null
+            sessionId = null
+            dir.deleteRecursively()
+            return "녹음을 시작하지 못했어요. 다시 눌러 주세요."
         }
         changed()
         return "ok"
@@ -121,6 +129,8 @@ object RecorderEngine {
     fun stop() {
         val id = sessionId ?: return
         if (!paused) endChunk()
+        capture?.stop()
+        capture = null
         elapsedBefore = elapsedMs()
         val dir = File(root(), id)
         readMeta(dir)?.let {
@@ -173,26 +183,10 @@ object RecorderEngine {
     private fun beginChunk(): Boolean {
         val id = sessionId ?: return false
         val file = File(File(root(), id), "part-${chunkIndex + 1}.m4a")
-        val next = (if (android.os.Build.VERSION.SDK_INT >= 31) MediaRecorder(app) else @Suppress("DEPRECATION") MediaRecorder()).apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioChannels(1)
-            setAudioSamplingRate(16_000)
-            setAudioEncodingBitRate(32_000)
-            setOutputFile(file.absolutePath)
-        }
-        return try {
-            next.prepare()
-            next.start()
-            recorder = next
-            chunkStartMs = elapsedMs()
-            main.postDelayed(rotate, CHUNK_MS)
-            true
-        } catch (_: Exception) {
-            next.release()
-            false
-        }
+        if (capture?.begin(file) != true) return false
+        chunkStartMs = elapsedMs()
+        main.postDelayed(rotate, CHUNK_MS)
+        return true
     }
 
     private val rotate = Runnable {
@@ -204,15 +198,7 @@ object RecorderEngine {
 
     private fun endChunk() {
         main.removeCallbacks(rotate)
-        val active = recorder ?: return
-        recorder = null
-        val ok = try {
-            active.stop()
-            true
-        } catch (_: Exception) {
-            false
-        }
-        active.release()
+        val ok = capture?.end() ?: return
         val id = sessionId ?: return
         val dir = File(root(), id)
         val index = chunkIndex
