@@ -100,7 +100,7 @@ export function AskPanel({ open, meetings, currentMeetingId, today, onClose, onO
   }
 
   return (
-    <aside className={`ask-panel${open ? " is-open" : ""}`} aria-label="AI 비서에게 물어보기" aria-hidden={!open} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+    <aside className={`ask-panel${open ? " is-open" : ""}`} aria-label="AI 비서" aria-hidden={!open} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
       <div className="ask-head">
         <AssistantMark />
         <div className="ask-title">

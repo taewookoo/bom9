@@ -602,45 +602,30 @@ a { color: inherit; }
 }
 
 /* Ask the meetings: chat panel that slides in from the right */
-@property --ask-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
 .ask-toggle {
-  position: relative; isolation: isolate; overflow: hidden; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px 0 14px;
-  border-radius: 14px; color: #fff; font-size: 14px; font-weight: 700; text-shadow: 0 1px 8px rgba(76, 29, 149, 0.6);
-  box-shadow: 0 0 18px rgba(124, 92, 255, 0.32), 0 0 32px rgba(34, 211, 238, 0.12); transition: transform 0.15s ease, box-shadow 0.2s ease;
-}
-/* The assistant is the one AI surface, so it alone carries a violet-to-cyan palette, ending in the brand green. */
-.ask-toggle::before {
-  content: ""; position: absolute; z-index: -2; inset: 0; border-radius: inherit;
-  background: conic-gradient(from var(--ask-angle), #a78bfa, #6366f1 25%, #22d3ee 50%, #3dd68c 70%, #a78bfa);
-  animation: ask-ring 4s linear infinite;
-}
-.ask-toggle::after {
-  content: ""; position: absolute; z-index: -1; inset: 1.5px; border-radius: 12.5px;
+  margin-left: auto; display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 16px 0 12px;
+  border-radius: 12px; color: var(--ink); font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
+  /* A hairline in the AI palette over a plain surface: the one AI entry point, without glow or motion. */
+  border: 1px solid transparent;
   background:
-    radial-gradient(rgba(255, 255, 255, 0.10) 0.8px, transparent 1.2px) 0 0 / 7px 7px,
-    radial-gradient(120% 140% at 0% 0%, rgba(167, 139, 250, 0.55), transparent 60%),
-    radial-gradient(120% 140% at 100% 100%, rgba(34, 211, 238, 0.40), transparent 60%),
-    linear-gradient(135deg, #2a1d63 0%, #1b2a6b 55%, #0f3d4f 100%);
+    linear-gradient(var(--surface-2), var(--surface-2)) padding-box,
+    linear-gradient(135deg, rgba(167, 139, 250, 0.7), rgba(99, 102, 241, 0.45) 45%, rgba(61, 214, 140, 0.6)) border-box;
+  transition: background 0.2s ease, transform 0.15s ease;
 }
-.ask-sheen {
-  position: absolute; z-index: 0; inset: 0; pointer-events: none; border-radius: inherit;
-  background: linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, 0.28) 50%, transparent 60%) no-repeat;
-  background-size: 250% 100%; background-position: 150% 0; animation: ask-sheen 5s ease-in-out infinite;
+.ask-toggle .pivot-mark { flex: none; }
+.ask-toggle:hover {
+  background:
+    linear-gradient(var(--raised), var(--raised)) padding-box,
+    linear-gradient(135deg, #a78bfa, #6366f1 45%, #3dd68c) border-box;
 }
-.ask-toggle > span, .ask-toggle > svg { position: relative; z-index: 1; }
-.ask-toggle:hover { transform: translateY(-1px); box-shadow: 0 0 26px rgba(124, 92, 255, 0.5), 0 0 40px rgba(34, 211, 238, 0.2); }
-.ask-toggle:active { transform: translateY(0) scale(0.98); }
-.ask-toggle.is-on { box-shadow: 0 0 0 2px #a78bfa, 0 0 24px rgba(124, 92, 255, 0.45); }
-.ask-toggle.is-on::before { animation: none; }
-.ask-spark { flex: none; filter: drop-shadow(0 0 4px rgba(199, 210, 254, 0.7)); animation: ask-twinkle 2.6s ease-in-out infinite; transform-origin: 50% 50%; }
-@keyframes ask-sheen { 0%, 60% { background-position: 150% 0; } 85%, 100% { background-position: -50% 0; } }
-@keyframes ask-ring { to { --ask-angle: 360deg; } }
-@keyframes ask-twinkle { 0%, 70%, 100% { transform: scale(1) rotate(0deg); opacity: 1; } 80% { transform: scale(1.22) rotate(18deg); opacity: 0.85; } 90% { transform: scale(0.94) rotate(0deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .ask-toggle::before, .ask-spark, .ask-sheen { animation: none; }
-  .ask-sheen { display: none; }
-  .ask-toggle { transition: none; }
+.ask-toggle:active { transform: scale(0.98); }
+.ask-toggle.is-on {
+  background:
+    linear-gradient(var(--raised), var(--raised)) padding-box,
+    linear-gradient(135deg, #a78bfa, #6366f1 45%, #3dd68c) border-box;
 }
+.ask-toggle:focus-visible { outline: 2px solid #a78bfa; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ask-toggle { transition: none; } }
 .ask-panel {
   position: fixed; z-index: 40; top: 0; right: 0; bottom: 0; width: 420px; max-width: 100%;
   display: flex; flex-direction: column; background: var(--surface); box-shadow: var(--shadow), -1px 0 0 var(--surface-3);
@@ -712,11 +697,10 @@ a { color: inherit; }
   .ask-toggle {
     position: fixed; z-index: 35; right: 20px; bottom: calc(108px + env(safe-area-inset-bottom));
     width: 56px; height: 56px; margin: 0; padding: 0; justify-content: center; border-radius: 28px;
-    box-shadow: var(--shadow), 0 0 24px rgba(124, 92, 255, 0.45), 0 0 36px rgba(34, 211, 238, 0.18);
+    box-shadow: var(--shadow);
   }
-  .ask-toggle::after { border-radius: 26.5px; }
   .ask-toggle span { display: none; }
-  .ask-spark { width: 24px; height: 24px; }
+  .ask-toggle .pivot-mark { width: 26px; height: 26px; }
   .app:has(.setup-pill:not(.is-collapsed)) .ask-toggle { display: none; }
   .tabs { margin-left: auto; margin-right: auto; }
   .account { margin-left: 0; }

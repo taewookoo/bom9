@@ -1431,10 +1431,9 @@ function MeetingApp({ account }: { account: Account | null }) {
           <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={() => openTodos()}>To-do<small className="tab-extra"> 리스트</small>{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
           <button type="button" className={view === "calendar" ? "is-on" : ""} aria-current={view === "calendar" ? "page" : undefined} onClick={() => { setView("calendar"); setPanel(null); setVocabularyOpen(false); }}>캘린더</button>
         </nav>
-        <button type="button" className={`ask-toggle${askOpen ? " is-on" : ""}`} onClick={() => setAskOpen((open) => !open)} aria-expanded={askOpen} aria-label="AI 비서에게 물어보기">
-          <i className="ask-sheen" aria-hidden="true" />
-          <svg className="ask-spark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><defs><linearGradient id="ask-spark-fill" x1="5" y1="3" x2="19" y2="17" gradientUnits="userSpaceOnUse"><stop offset="0" stopColor="#ffffff" /><stop offset="1" stopColor="#c7d2fe" /></linearGradient></defs><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="url(#ask-spark-fill)" /><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" fill="#67e8f9" /></svg>
-          <span>AI 비서에게 물어보기</span>
+        <button type="button" className={`ask-toggle${askOpen ? " is-on" : ""}`} onClick={() => setAskOpen((open) => !open)} aria-expanded={askOpen} aria-label="AI 비서">
+          <PivotMark size={20} />
+          <span>AI 비서</span>
         </button>
         {account && <AccountMenu account={account} analyzeLeft={analyzeLeft} />}
       </header>
