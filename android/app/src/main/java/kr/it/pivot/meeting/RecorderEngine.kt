@@ -182,8 +182,8 @@ object RecorderEngine {
 
     private fun beginChunk(): Boolean {
         val id = sessionId ?: return false
-        val file = File(File(root(), id), "part-${chunkIndex + 1}.m4a")
-        if (capture?.begin(file) != true) return false
+        val dir = File(root(), id)
+        if (capture?.begin(File(dir, "part-${chunkIndex + 1}.m4a"), File(dir, "part-${chunkIndex + 1}.pcm")) != true) return false
         chunkStartMs = elapsedMs()
         main.postDelayed(rotate, CHUNK_MS)
         return true
@@ -206,8 +206,10 @@ object RecorderEngine {
         val file = File(dir, "part-${index + 1}.m4a")
         val start = (chunkStartMs / 1000).toInt()
         val end = (elapsedMs() / 1000).toInt()
+        val pcm = File(dir, "part-${index + 1}.pcm")
         if (!ok || !file.exists() || file.length() == 0L) {
             file.delete()
+            pcm.delete()
             return
         }
         val meta = readMeta(dir) ?: return
@@ -215,7 +217,45 @@ object RecorderEngine {
         chunks.put(JSONObject().put("index", index).put("start", start).put("end", end).put("text", "").put("pending", true))
         meta.put("chunks", chunks)
         writeMeta(dir, meta)
-        queueUpload(dir, index, file, meta.optString("prompt"))
+        transcribeChunk(dir, index, meta.optString("prompt"))
+    }
+
+    // The phone's own recognition first: it costs nothing. The server is only asked when the phone
+    // cannot do it, and with no OpenAI credit that call just fails with a clear reason.
+    private fun transcribeChunk(dir: File, index: Int, prompt: String) {
+        val m4a = File(dir, "part-${index + 1}.m4a")
+        val pcm = File(dir, "part-${index + 1}.pcm")
+        if (pcm.exists() && LocalTranscriber.available(app)) {
+            LocalTranscriber.enqueue(app, pcm) { text, error ->
+                pcm.delete()
+                if (text != null) {
+                    record(dir, index, text, "")
+                    m4a.delete()
+                } else if (m4a.exists()) {
+                    queueUpload(dir, index, m4a, prompt, error)
+                } else {
+                    record(dir, index, null, error)
+                }
+            }
+        } else if (m4a.exists()) {
+            pcm.delete()
+            queueUpload(dir, index, m4a, prompt, "")
+        } else {
+            record(dir, index, null, "녹음 조각을 찾지 못했어요.")
+        }
+    }
+
+    private fun record(dir: File, index: Int, text: String?, error: String) {
+        val meta = readMeta(dir) ?: return
+        val chunks = meta.optJSONArray("chunks") ?: return
+        for (i in 0 until chunks.length()) {
+            val chunk = chunks.getJSONObject(i)
+            if (chunk.optInt("index") != index) continue
+            chunk.put("pending", false)
+            if (text == null) chunk.put("failed", true).put("error", error) else chunk.put("text", text)
+        }
+        writeMeta(dir, meta)
+        finishIfDone(dir)
     }
 
     private fun resumeUploads(dir: File) {
@@ -225,10 +265,10 @@ object RecorderEngine {
         for (i in 0 until chunks.length()) {
             val chunk = chunks.getJSONObject(i)
             if (!chunk.optBoolean("pending")) continue
-            val file = File(dir, "part-${chunk.optInt("index") + 1}.m4a")
-            if (file.exists()) {
+            val index = chunk.optInt("index")
+            if (File(dir, "part-${index + 1}.m4a").exists() || File(dir, "part-${index + 1}.pcm").exists()) {
                 waiting = true
-                queueUpload(dir, chunk.optInt("index"), file, meta.optString("prompt"))
+                main.post { transcribeChunk(dir, index, meta.optString("prompt")) }
             } else {
                 chunk.put("pending", false).put("failed", true)
             }
@@ -237,21 +277,13 @@ object RecorderEngine {
         if (!waiting) finishIfDone(dir)
     }
 
-    private fun queueUpload(dir: File, index: Int, file: File, prompt: String) {
+    /** [localError] is why the phone could not do it, shown if the server cannot either. */
+    private fun queueUpload(dir: File, index: Int, file: File, prompt: String, localError: String) {
         uploads.execute {
             val (text, error) = transcribe(file, index, prompt)
             main.post {
-                val meta = readMeta(dir) ?: return@post
-                val chunks = meta.optJSONArray("chunks") ?: return@post
-                for (i in 0 until chunks.length()) {
-                    val chunk = chunks.getJSONObject(i)
-                    if (chunk.optInt("index") != index) continue
-                    chunk.put("pending", false)
-                    if (text == null) chunk.put("failed", true).put("error", error) else chunk.put("text", text)
-                }
-                writeMeta(dir, meta)
                 if (text != null) file.delete()
-                finishIfDone(dir)
+                record(dir, index, text, if (localError.isNotBlank()) "$localError ($error)" else error)
             }
         }
     }

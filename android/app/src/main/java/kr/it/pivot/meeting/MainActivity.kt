@@ -82,6 +82,7 @@ class MainActivity : Activity() {
         }
 
         askPermissions()
+        LocalTranscriber.prepare(this)
         if (!handleLink(intent)) web.loadUrl(RecorderEngine.BASE)
         RecordService.refresh(this)
     }
@@ -144,6 +145,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         RecordService.refresh(this)
+        LocalTranscriber.prepare(this)
         notifyPage()
     }
 

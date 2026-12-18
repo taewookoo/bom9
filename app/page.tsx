@@ -1290,17 +1290,16 @@ function MeetingApp({ account }: { account: Account | null }) {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      // Phones in a browser use the browser's own (free) recognition like PC; paid server
+      // transcription is off. The Android app records and transcribes on the phone instead.
       const mobile = isMobileBrowser();
-      serverTranscribe.current = mobile;
+      serverTranscribe.current = false;
       setMobileRecording(mobile);
       shouldListen.current = true;
-      // On a phone the live captions are only a preview, so recording goes on without them.
       if (!startRecognition()) {
         shouldListen.current = false;
-        if (!mobile) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
+        stream.getTracks().forEach((track) => track.stop());
+        return;
       }
       const recorder = new MediaRecorder(stream);
       chunks.current = [];
@@ -1316,11 +1315,7 @@ function MeetingApp({ account }: { account: Account | null }) {
       };
       recorder.start();
       mediaRecorder.current = recorder;
-      if (mobile) {
-        chunker.current = new ChunkTranscriber(stream, () => [...new Set([...vocabularyRef.current, ...attendeesRef.current])].join(", "));
-        chunker.current.start(0);
-        void keepScreenOn();
-      }
+      if (mobile) void keepScreenOn();
       elapsedRef.current = 0;
       setElapsed(0);
       setRecording(true);
@@ -1533,7 +1528,7 @@ function MeetingApp({ account }: { account: Account | null }) {
         <main className="captions" aria-live="polite">
           {mobileRecording && (nativeSession.current
             ? <p className="caption-hint">화면을 꺼도 계속 녹음해요.<br />볼륨 줄이기 1번은 일시정지·재개, 3번은 녹음 종료예요.</p>
-            : <p className="caption-hint">휴대폰에서는 자막이 미리보기예요. 녹음을 마치면 녹음 파일로 정확하게 다시 받아 적어요. 녹음 중에는 화면을 켜 두세요.</p>)}
+            : <p className="caption-hint">녹음 중에는 화면을 켜 두세요.<br />화면이 꺼지면 받아 적기가 멈춰요. 화면을 끄고 녹음하려면 Pivot 앱을 써 주세요.</p>)}
           {captionLines.length === 0 && <p className="caption-now">{paused ? "일시정지했어요." : mobileRecording ? "녹음하고 있어요." : "말씀을 기다리고 있어요."}</p>}
           {captionLines.map((line, index) => <p key={`${captionLines.length}-${index}`} className={index === captionLines.length - 1 ? "caption-now" : index === captionLines.length - 2 ? "caption-mid" : "caption-old"}>{line}</p>)}
         </main>

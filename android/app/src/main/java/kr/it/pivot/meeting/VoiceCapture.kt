@@ -13,8 +13,13 @@ import java.nio.ByteOrder
 
 const val SAMPLE_RATE = 16_000
 
-/** Encodes 16 kHz mono PCM to an AAC .m4a file, the format the transcribe route already accepts. */
-class ChunkWriter(file: File) {
+/**
+ * Encodes 16 kHz mono PCM to an AAC .m4a file (for the server, if ever needed) and keeps the raw
+ * PCM beside it for the phone's own speech recognition.
+ */
+class ChunkWriter(file: File, pcmFile: File) {
+    private val pcm = java.io.BufferedOutputStream(java.io.FileOutputStream(pcmFile), 64 * 1024)
+    private val bytes = ByteArray(SAMPLE_RATE / 50 * 2)
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
     private val muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     private val info = MediaCodec.BufferInfo()
@@ -34,6 +39,13 @@ class ChunkWriter(file: File) {
     }
 
     fun write(samples: ShortArray, count: Int) {
+        val raw = if (count * 2 <= bytes.size) bytes else ByteArray(count * 2)
+        for (i in 0 until count) {
+            val v = samples[i].toInt()
+            raw[i * 2] = (v and 0xff).toByte()
+            raw[i * 2 + 1] = (v shr 8 and 0xff).toByte()
+        }
+        pcm.write(raw, 0, count * 2)
         var offset = 0
         while (offset < count) {
             val index = codec.dequeueInputBuffer(10_000)
@@ -54,6 +66,10 @@ class ChunkWriter(file: File) {
 
     /** True when the file holds playable audio. */
     fun finish(): Boolean {
+        try {
+            pcm.close()
+        } catch (_: Exception) {
+        }
         try {
             val index = codec.dequeueInputBuffer(50_000)
             if (index >= 0) codec.queueInputBuffer(index, 0, 0, written * 1_000_000L / SAMPLE_RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -163,9 +179,9 @@ class VoiceCapture {
     }
 
     /** Starts writing into [file]; false if the encoder could not be set up. */
-    fun begin(file: File): Boolean {
+    fun begin(file: File, pcm: File): Boolean {
         val next = try {
-            ChunkWriter(file)
+            ChunkWriter(file, pcm)
         } catch (_: Exception) {
             return false
         }
