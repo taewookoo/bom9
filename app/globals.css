@@ -71,6 +71,7 @@ a { color: inherit; }
 }
 .pill-field select:focus { color: var(--ink); }
 .pill-field.pill-people input { width: 170px; }
+.pill-standby em.is-on { color: var(--accent); }
 @media (max-width: 1360px) { .pill-field.pill-title input { width: 200px; } .pill-field.pill-people input { width: 130px; } .pill-field { padding: 0 14px; } }
 @media (min-width: 861px) and (max-width: 1120px) { .pill-field.pill-title input { width: 140px; } .pill-field.pill-people input { width: 96px; } .pill-field { padding: 0 10px; } .pill-vocab button { min-width: 110px; } .pill-datetime input[type="time"] { width: 92px; } }
 .pill-vocab { border-right: 0; }
@@ -359,6 +360,7 @@ a { color: inherit; }
   .popover { left: 0; right: auto; width: min(320px, calc(100vw - 64px)); }
   .empty .tile { width: 100%; max-width: 360px; }
   .pill-vocab button { min-width: 0; width: 100%; }
+  .pill-vocab:has(+ .pill-standby), .pill-standby { flex: 1 1 40%; }
   .pill-title { padding-right: 52px; }
   .pill-toggle {
     position: absolute; top: 12px; right: 12px; display: flex; align-items: center; justify-content: center;

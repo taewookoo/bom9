@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { appChallengeOk } from "../../../../lib/server/session";
 
 export const runtime = "nodejs";
 
@@ -18,6 +19,9 @@ export async function GET(request: Request) {
     prompt: "select_account",
   }).toString();
   const response = NextResponse.redirect(url);
-  response.cookies.set({ name: "pivot_oauth_state", value: state, httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 600 });
+  const cookie = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge: 600 };
+  response.cookies.set({ name: "pivot_oauth_state", value: state, ...cookie });
+  const app = new URL(request.url).searchParams.get("app");
+  response.cookies.set({ name: "pivot_oauth_app", value: appChallengeOk(app) ? app : "", ...cookie, maxAge: appChallengeOk(app) ? 600 : 0 });
   return response;
 }

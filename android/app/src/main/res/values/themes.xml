@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Pivot" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/pivot_bg</item>
+        <item name="android:statusBarColor">@color/pivot_bg</item>
+        <item name="android:navigationBarColor">@color/pivot_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

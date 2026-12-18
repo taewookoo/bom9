@@ -14,6 +14,7 @@ import { linkMeetingTodos, newTodo, todoFor, type Todo, type TodoStatus } from "
 import { CalendarPage } from "./calendar-page";
 import { AskPanel } from "./ask-panel";
 import { ChunkTranscriber, isMobileBrowser, segmentsFromChunks, type ChunkText } from "../lib/mobile-transcribe";
+import { NATIVE_EVENT, nativeRecorder, nativeResults, nativeState } from "../lib/native-recorder";
 import { MEETING_TYPES, MEETING_TYPE_KEYS, meetingTypeOf, parseNames, type MeetingType } from "../lib/meeting-types";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
@@ -441,6 +442,12 @@ function MeetingApp({ account }: { account: Account | null }) {
   const transcriptsReady = useRef<Promise<ChunkText[]> | null>(null);
   const wakeLock = useRef<WakeLockSentinel | null>(null);
   const [mobileRecording, setMobileRecording] = useState(false);
+  const nativeSession = useRef<string | null>(null);
+  const nativeWaiters = useRef(new Map<string, (pieces: ChunkText[]) => void>());
+  const nativeHandled = useRef(new Set<string>());
+  const nativeSyncRef = useRef<() => void>(() => undefined);
+  // Only inside the Android app: whether the volume keys can start a recording with the screen off.
+  const [standby, setStandby] = useState<boolean | null>(() => nativeRecorder()?.standby() ?? null);
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -906,12 +913,19 @@ function MeetingApp({ account }: { account: Account | null }) {
     if (ok && viewRef.current === "home") openMeeting(saved.id);
   }
   // Phones: the meeting is saved at once, then filled with the server's text from the recorded pieces.
-  async function saveMobileMeeting(transcript: string, recorded: File, pieces: Promise<ChunkText[]>) {
+  // `native` is set for a recording made by the Android app. `startedAt` marks one the page never
+  // saw running (started and stopped with the volume keys while the app was in the background).
+  async function saveMobileMeeting(transcript: string, recorded: File, pieces: Promise<ChunkText[]>, native?: { id: string; duration: number; startedAt?: number }) {
     const live = transcript.trim();
     const liveSegments = segmentsRef.current.length ? [...segmentsRef.current] : undefined;
-    const duration = elapsedRef.current;
-    const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, currentMeetings());
-    const saved: SavedMeeting = {
+    const duration = native ? native.duration : elapsedRef.current;
+    const nativeKey = native ? `pivot-native:${native.id}` : "";
+    const earlier = nativeKey ? currentMeetings().find((item) => item.id === window.localStorage.getItem(nativeKey)) : undefined;
+    const started = native?.startedAt ? koreaDateParts(new Date(native.startedAt)) : null;
+    const date = started ? started.date : meetingDate;
+    const time = started ? started.time : meetingTime;
+    const title = (!started && meetingTitle.trim()) || suggestedMeetingTitle(date, currentMeetings());
+    const saved: SavedMeeting = earlier || {
       title,
       summary: MOBILE_SUMMARY,
       decisions: [],
@@ -919,27 +933,37 @@ function MeetingApp({ account }: { account: Account | null }) {
       discussionPoints: [],
       transcript: MOBILE_PENDING_TRANSCRIPT,
       id: crypto.randomUUID(),
-      createdAt: meetingDateTime(meetingDate, meetingTime),
-      meetingDate,
-      meetingTime,
-      duration: elapsed,
+      createdAt: meetingDateTime(date, time),
+      meetingDate: date,
+      meetingTime: time,
+      duration,
       audioSize: recorded.size,
-      notes: liveNotes,
+      notes: started ? [] : liveNotes,
       vocabulary: vocabularyRef.current,
       meetingType,
       attendees: attendeesRef.current,
       notionState: "analyzing",
     };
-    persist([saved, ...currentMeetings()]);
-    if (recorded.size) void saveAudio(saved.id, recorded).catch(() => setNotice("녹음 파일을 이 브라우저에 보관하지 못했어요. 저장 공간을 확인해 주세요."));
-    const now = koreaDateParts();
-    titleWasEdited.current = false;
-    setMeetingDate(now.date);
-    setMeetingTime(now.time);
-    setMeetingTitle(suggestedMeetingTitle(now.date, currentMeetings()));
-    setNotice("녹음을 글자로 바꾸고 있어요. 이 화면을 닫지 말고 잠시만 기다려 주세요.");
+    if (!earlier) {
+      persist([saved, ...currentMeetings()]);
+      // A reload while the app is still turning the audio into text must fill this meeting, not add another.
+      if (nativeKey) window.localStorage.setItem(nativeKey, saved.id);
+      if (recorded.size) void saveAudio(saved.id, recorded).catch(() => setNotice("녹음 파일을 이 브라우저에 보관하지 못했어요. 저장 공간을 확인해 주세요."));
+      if (!started) {
+        const now = koreaDateParts();
+        titleWasEdited.current = false;
+        setMeetingDate(now.date);
+        setMeetingTime(now.time);
+        setMeetingTitle(suggestedMeetingTitle(now.date, currentMeetings()));
+      }
+    }
+    setNotice(native ? "녹음을 글자로 바꾸고 있어요. 앱을 닫아도 이어서 처리해요." : "녹음을 글자로 바꾸고 있어요. 이 화면을 닫지 말고 잠시만 기다려 주세요.");
 
     const results = await pieces;
+    if (native) {
+      window.localStorage.removeItem(nativeKey);
+      nativeRecorder()?.ack(native.id);
+    }
     const text = results.map((piece) => piece.text).filter(Boolean).join(" ").trim();
     const failed = results.filter((piece) => piece.failed).length;
     const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
@@ -963,7 +987,23 @@ function MeetingApp({ account }: { account: Account | null }) {
     saveRef.current = (transcript, recorded) => void saveToNotion(transcript, recorded);
     syncTitlesRef.current = () => void syncMeetingTitles();
     publishRef.current = (id) => void publishMeeting(id);
+    nativeSyncRef.current = syncNative;
   });
+
+  useEffect(() => {
+    if (!loaded || !nativeRecorder()) return;
+    const run = () => nativeSyncRef.current();
+    run();
+    const prompt = () => nativeRecorder()?.setPrompt([...new Set([...vocabularyRef.current, ...attendeesRef.current])].join(", "));
+    prompt();
+    const visible = () => { if (document.visibilityState === "visible") { prompt(); run(); } };
+    window.addEventListener(NATIVE_EVENT, run);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener(NATIVE_EVENT, run);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [loaded]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -1223,6 +1263,25 @@ function MeetingApp({ account }: { account: Account | null }) {
     }
     resetRecording();
     setVocabularyOpen(false);
+    const bridge = nativeRecorder();
+    if (bridge) {
+      const started = bridge.start([...new Set([...vocabularyRef.current, ...attendeesRef.current])].join(", "));
+      const state = nativeState();
+      if (started !== "ok" || !state?.recording) {
+        setError(started && started !== "ok" ? started : "녹음을 시작하지 못했어요. 마이크 권한을 확인해 주세요.");
+        return;
+      }
+      nativeSession.current = state.id;
+      serverTranscribe.current = true;
+      setMobileRecording(true);
+      elapsedRef.current = 0;
+      setElapsed(0);
+      setRecording(true);
+      setPaused(false);
+      setView("home");
+      startTimer();
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setError("이 브라우저에서는 녹음을 지원하지 않습니다. Chrome 또는 Edge에서 열어 주세요.");
       return;
@@ -1272,7 +1331,71 @@ function MeetingApp({ account }: { account: Account | null }) {
     }
   }
 
+  // The app finished a recording (the stop button or the volume keys); the meeting is saved now
+  // and filled when the app has turned every piece into text.
+  function finishNativeRecording() {
+    const id = nativeSession.current;
+    if (!id) return;
+    nativeSession.current = null;
+    if (timer.current !== null) window.clearInterval(timer.current);
+    timer.current = null;
+    setRecording(false);
+    setPaused(false);
+    setMemoOpen(false);
+    setInterim("");
+    setView("home");
+    const pieces = new Promise<ChunkText[]>((resolve) => nativeWaiters.current.set(id, resolve));
+    void saveMobileMeeting("", new File([], "meeting.m4a", { type: "audio/mp4" }), pieces, { id, duration: elapsedRef.current });
+  }
+
+  function syncNative() {
+    const bridge = nativeRecorder();
+    if (!bridge || !account) return;
+    const state = nativeState();
+    if (state?.recording) {
+      if (!nativeSession.current) {
+        // Started with the volume keys.
+        resetRecording();
+        nativeSession.current = state.id;
+        serverTranscribe.current = true;
+        setMobileRecording(true);
+        setRecording(true);
+        setView("home");
+      }
+      elapsedRef.current = state.elapsed;
+      setElapsed(state.elapsed);
+      setPaused(state.paused);
+      if (state.paused) {
+        if (timer.current !== null) window.clearInterval(timer.current);
+        timer.current = null;
+      } else if (timer.current === null) {
+        startTimer();
+      }
+    } else if (nativeSession.current) {
+      if (state && state.id === nativeSession.current) elapsedRef.current = state.elapsed;
+      finishNativeRecording();
+    }
+    for (const result of nativeResults()) {
+      if (!result.done || nativeHandled.current.has(result.id)) continue;
+      nativeHandled.current.add(result.id);
+      const waiter = nativeWaiters.current.get(result.id);
+      if (waiter) {
+        nativeWaiters.current.delete(result.id);
+        waiter(result.chunks);
+      } else {
+        void saveMobileMeeting("", new File([], "meeting.m4a", { type: "audio/mp4" }), Promise.resolve(result.chunks), { id: result.id, duration: result.duration, startedAt: result.startedAt });
+      }
+    }
+  }
+
   function stopRecording() {
+    const bridge = nativeRecorder();
+    if (bridge && nativeSession.current) {
+      bridge.stop();
+      finishNativeRecording();
+      syncNative();
+      return;
+    }
     shouldListen.current = false;
     shouldSave.current = true;
     if (interimTranscript.current.trim()) {
@@ -1302,6 +1425,13 @@ function MeetingApp({ account }: { account: Account | null }) {
   }
 
   function togglePause() {
+    const bridge = nativeRecorder();
+    if (bridge && nativeSession.current) {
+      if (paused) bridge.resume();
+      else bridge.pause();
+      syncNative();
+      return;
+    }
     const recorder = mediaRecorder.current;
     if (!recorder) return;
     if (recorder.state === "recording") {
@@ -1399,7 +1529,9 @@ function MeetingApp({ account }: { account: Account | null }) {
           <span className={`timer-chip${paused ? " is-paused" : ""}`}><span className="live-dot" />{formatDuration(elapsed)}</span>
         </header>
         <main className="captions" aria-live="polite">
-          {mobileRecording && <p className="caption-hint">휴대폰에서는 자막이 미리보기예요. 녹음을 마치면 녹음 파일로 정확하게 다시 받아 적어요. 녹음 중에는 화면을 켜 두세요.</p>}
+          {mobileRecording && (nativeSession.current
+            ? <p className="caption-hint">화면을 꺼도 계속 녹음해요.<br />볼륨 버튼을 빠르게 3번 누르면 녹음을 멈춰요.</p>
+            : <p className="caption-hint">휴대폰에서는 자막이 미리보기예요. 녹음을 마치면 녹음 파일로 정확하게 다시 받아 적어요. 녹음 중에는 화면을 켜 두세요.</p>)}
           {captionLines.length === 0 && <p className="caption-now">{paused ? "일시정지했어요." : mobileRecording ? "녹음하고 있어요." : "말씀을 기다리고 있어요."}</p>}
           {captionLines.map((line, index) => <p key={`${captionLines.length}-${index}`} className={index === captionLines.length - 1 ? "caption-now" : index === captionLines.length - 2 ? "caption-mid" : "caption-old"}>{line}</p>)}
         </main>
@@ -1661,6 +1793,12 @@ function MeetingApp({ account }: { account: Account | null }) {
             <p>고유명사를 등록하면 음성 인식과 요점 정리에 함께 참고해요.</p>
           </div>}
         </div>
+        {standby !== null && <div className="pill-field pill-vocab pill-standby">
+          <button type="button" onClick={() => setStandby(Boolean(nativeRecorder()?.setStandby(!standby)))} aria-pressed={standby}>
+            <span>볼륨키 녹음</span>
+            <em className={standby ? "is-on" : ""}>{standby ? "켜짐 · 볼륨 3번" : "꺼짐"}</em>
+          </button>
+        </div>}
         <span className="record-wrap">
           <span className="record-wave" aria-hidden="true">{WAVE_BARS.map((height, index) => <i key={index} style={{ height: height * 1.4, animationDelay: `${index * -0.11}s` }} />)}</span>
   <button type="button" className="record-button" onClick={startRecording} onPointerMove={trackDroplet} onPointerLeave={resetDroplet} onPointerDown={splashDroplet} disabled={recording} aria-label="녹음 시작"><MicIcon /></button>
