@@ -454,7 +454,7 @@ function MeetingApp({ account }: { account: Account | null }) {
     let active = true;
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("bom9");
     async function refreshMeetings(first: boolean) {
-      demo.current = new URLSearchParams(window.location.search).has("demo");
+      demo.current = !account;
       if (first && account && !demo.current) {
         const pulled = await pullRemote();
         if (!pulled.ok) setNotice(pulled.status === 401 || pulled.status === 403 ? "로그인이 풀렸어요. 새로고침해 다시 로그인해 주세요." : "서버에 연결하지 못해 이 기기에 저장된 기록을 보여 드려요.");
@@ -1046,7 +1046,7 @@ function MeetingApp({ account }: { account: Account | null }) {
     setView("home");
     setPanel(null);
     setPillOpen(false);
-    demo.current = new URLSearchParams(window.location.search).has("demo");
+    demo.current = !account;
     if (demo.current) return;
     const { repaired } = repairAll(await loadMeetings<SavedMeeting>());
     meetingsRef.current = repaired;
@@ -1218,7 +1218,7 @@ function MeetingApp({ account }: { account: Account | null }) {
   async function startRecording() {
     if (recording) return;
     if (demo.current) {
-      setNotice("샘플 화면에서는 녹음하지 않아요. 주소에서 ?demo를 빼면 실제로 기록할 수 있어요.");
+      setNotice("샘플 화면에서는 녹음하지 않아요. 위쪽 'Google로 시작하기'로 로그인하면 바로 기록할 수 있어요.");
       return;
     }
     resetRecording();
@@ -1449,6 +1449,7 @@ function MeetingApp({ account }: { account: Account | null }) {
           openMeeting(id);
           if (window.innerWidth <= 860) setAskOpen(false);
         }}
+        demo={!account}
       />
 
       {view === "calendar" && loaded && <CalendarPage

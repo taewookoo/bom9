@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { askContext, type AskMeeting } from "../lib/ask";
+import { askContext, demoAnswer, type AskMeeting } from "../lib/ask";
 
 type Message = { id: string; role: "user" | "assistant"; text: string; meetingIds?: string[]; failed?: boolean };
 
@@ -12,6 +12,7 @@ type Props = {
   today: string;
   onClose: () => void;
   onOpenMeeting: (id: string) => void;
+  demo?: boolean;
 };
 
 type SuggestionIcon = "summary" | "todo" | "calendar" | "decide";
@@ -42,7 +43,7 @@ function shortDate(date: string) {
   return match ? `${Number(match[1])}월 ${Number(match[2])}일` : date;
 }
 
-export function AskPanel({ open, meetings, currentMeetingId, today, onClose, onOpenMeeting }: Props) {
+export function AskPanel({ open, meetings, currentMeetingId, today, onClose, onOpenMeeting, demo = false }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
@@ -74,6 +75,13 @@ export function AskPanel({ open, meetings, currentMeetingId, today, onClose, onO
     setMessages((items) => [...items, { id: crypto.randomUUID(), role: "user", text: question }]);
     setDraft("");
     setPending(true);
+    if (demo) {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      const local = demoAnswer(meetings, question, today, currentMeetingId);
+      setMessages((items) => [...items, { id: crypto.randomUUID(), role: "assistant", text: local.answer, meetingIds: local.meetingIds }]);
+      setPending(false);
+      return;
+    }
     try {
       const response = await fetch("/api/ask", {
         method: "POST",

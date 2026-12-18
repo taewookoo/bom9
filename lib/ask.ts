@@ -96,3 +96,45 @@ export function askContext(meetings: AskMeeting[], question: string, currentId?:
     details: picked.map((meeting) => detailOf(meeting, meeting.id === currentId ? CURRENT_TRANSCRIPT_CHARS : TRANSCRIPT_CHARS)).join("\n\n"),
   };
 }
+
+function spoken(date: string) {
+  const match = date.match(/^\d{4}-(\d{2})-(\d{2})$/);
+  return match ? `${Number(match[1])}월 ${Number(match[2])}일` : date;
+}
+
+const DEMO_NOTE = "\n\n샘플 화면이라 샘플 회의로만 답해요. 로그인하면 내 회의록으로 답해 드려요.";
+
+// Visitors without an account get answers built from the sample meetings in the browser, so the preview costs nothing.
+export function demoAnswer(meetings: AskMeeting[], question: string, today: string, currentId?: string): { answer: string; meetingIds: string[] } {
+  const scope = currentId ? meetings.filter((meeting) => meeting.id === currentId) : meetings;
+  const recent = [...scope].sort((a, b) => b.meetingDate.localeCompare(a.meetingDate));
+  const cite = (meeting: AskMeeting) => `「${meeting.title}」(${spoken(meeting.meetingDate)})`;
+  const done = (answer: string, used: AskMeeting[]) => ({ answer: answer + DEMO_NOTE, meetingIds: [...new Set(used.map((meeting) => meeting.id))].slice(0, 4) });
+
+  if (/할\s?일|담당|액션|누가|맡/.test(question)) {
+    const items = recent.flatMap((meeting) => meeting.actionItems.filter((item) => !item.dueDate || item.dueDate >= today).map((item) => ({ item, meeting }))).sort((a, b) => (a.item.dueDate || "9").localeCompare(b.item.dueDate || "9")).slice(0, 6);
+    if (items.length) return done(`남은 할 일은 이렇게 있어요.\n${items.map(({ item, meeting }) => `• ${item.task} — ${item.owner || "담당 미정"}${item.dueDate ? `, ${spoken(item.dueDate)}까지` : ""}\n  ${cite(meeting)}`).join("\n")}`, items.map(({ meeting }) => meeting));
+  }
+  if (/일정|언제|마감|날짜|이번\s?달|다음\s?주/.test(question)) {
+    const items = recent.flatMap((meeting) => (meeting.scheduleItems || []).filter((item) => item.date >= today).map((item) => ({ item, meeting }))).sort((a, b) => a.item.date.localeCompare(b.item.date)).slice(0, 6);
+    if (items.length) return done(`앞으로 잡힌 일정이에요.\n${items.map(({ item, meeting }) => `• ${spoken(item.date)} ${item.content}\n  ${cite(meeting)}`).join("\n")}`, items.map(({ meeting }) => meeting));
+  }
+  if (/결정|정한|합의|확정/.test(question)) {
+    const items = recent.flatMap((meeting) => meeting.decisions.map((decision) => ({ decision, meeting }))).slice(0, 6);
+    if (items.length) return done(`결정된 내용은 이래요.\n${items.map(({ decision, meeting }) => `• ${decision}\n  ${cite(meeting)}`).join("\n")}`, items.map(({ meeting }) => meeting));
+  }
+  if (/요약|요점|정리|세\s?줄|어땠/.test(question) || currentId) {
+    const picked = recent.slice(0, currentId ? 1 : 3);
+    if (picked.length) return done(`${currentId ? "이 회의" : "최근 회의"} 요점이에요.\n${picked.map((meeting) => `• ${cite(meeting)}\n  ${meeting.summary}`).join("\n")}`, picked);
+  }
+  const words = pieces(question);
+  const best = [...scope].map((meeting) => ({ meeting, score: overlap(words, headline(meeting)) * 3 + overlap(words, body(meeting)) + overlap(words, transcriptOf(meeting) || "") }))
+    .sort((a, b) => b.score - a.score)[0];
+  if (best && best.score > 0) {
+    const meeting = best.meeting;
+    const lines = (meeting.workUpdates || []).flatMap((update) => update.details.map((detail) => ({ text: `${update.title}: ${detail}`, score: overlap(words, `${update.title} ${detail}`) })))
+      .filter((line) => line.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map((line) => `• ${line.text}`);
+    return done(`${cite(meeting)}에서 찾았어요.\n${lines.length ? lines.join("\n") : meeting.summary}${meeting.conclusion ? `\n\n결론: ${meeting.conclusion}` : ""}`, [meeting]);
+  }
+  return done("샘플 회의에서 관련 내용을 찾지 못했어요. '남은 할 일', '다음 일정', '결정된 것'처럼 물어보세요.", []);
+}

@@ -57,7 +57,8 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
         return;
       }
       if (!me.user) {
-        setState({ kind: "signedOut", message: loginError });
+        // Visitors land on the sample app; the sign-in card only returns to explain a failed login.
+        setState(loginError ? { kind: "signedOut", message: loginError } : { kind: "demo" });
         return;
       }
       if (!me.user.approved) {
@@ -94,7 +95,13 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
     }
   }
 
-  if (state.kind === "demo") return <>{render(null)}</>;
+  if (state.kind === "demo") return <>
+    <div className="demo-banner" role="region" aria-label="샘플 안내">
+      <p><b>샘플로 둘러보는 중이에요.</b> <span>초대받았다면 로그인하고 바로 회의를 기록해 보세요.</span></p>
+      <a className="demo-banner-cta" href="/api/auth/google">Google로 시작하기</a>
+    </div>
+    {render(null)}
+  </>;
   if (state.kind === "ready") return <>{render(state.account)}</>;
   if (state.kind === "loading") return <div className="gate" aria-busy="true"><div className="gate-card is-loading"><Mark /></div></div>;
 
@@ -112,7 +119,7 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
             Google로 계속하기
           </a>
           <p className="gate-note">초대받은 분만 쓸 수 있어요.<br />로그인한 뒤 받은 초대 코드를 입력해 주세요.</p>
-          <button type="button" className="gate-link" onClick={() => { window.location.href = "/?demo"; }}>로그인 없이 샘플 둘러보기</button>
+          <button type="button" className="gate-link" onClick={() => { window.location.href = "/"; }}>로그인 없이 샘플 둘러보기</button>
         </>}
         {state.kind === "pending" && <form className="gate-form" onSubmit={(event) => { event.preventDefault(); void submitCode(); }}>
           <p className="gate-note"><b className="gate-email">{state.email}</b>로 로그인했어요.<br />받은 초대 코드를 입력하면 바로 쓸 수 있어요.</p>
