@@ -175,7 +175,8 @@ class MainActivity : Activity() {
             Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP,
         )
         getSharedPreferences("pivot", MODE_PRIVATE).edit().putString("verifier", verifier).apply()
-        val url = Uri.parse("${RecorderEngine.BASE}/api/auth/google?app=$challenge")
+        val choose = CookieManager.getInstance().getCookie(RecorderEngine.BASE)?.contains("pivot_choose=1") == true
+        val url = Uri.parse("${RecorderEngine.BASE}/api/auth/google?app=$challenge${if (choose) "&choose=1" else ""}")
         try {
             CustomTabsIntent.Builder().build().launchUrl(this, url)
         } catch (_: ActivityNotFoundException) {

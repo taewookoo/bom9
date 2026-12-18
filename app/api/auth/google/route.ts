@@ -16,11 +16,14 @@ export async function GET(request: Request) {
     response_type: "code",
     scope: "openid email profile",
     state,
-    prompt: "select_account",
+    // Google's account chooser only after signing out, so a phone with one Google account goes straight in.
+    // The Android app signs in from a browser tab, which cannot see the app's cookie, so it asks with ?choose=1.
+    ...(/(?:^|;\s*)pivot_choose=1/.test(request.headers.get("cookie") || "") || new URL(request.url).searchParams.get("choose") === "1" ? { prompt: "select_account" } : {}),
   }).toString();
   const response = NextResponse.redirect(url);
   const cookie = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge: 600 };
   response.cookies.set({ name: "pivot_oauth_state", value: state, ...cookie });
+  response.cookies.set({ name: "pivot_choose", value: "", path: "/", maxAge: 0 });
   const app = new URL(request.url).searchParams.get("app");
   response.cookies.set({ name: "pivot_oauth_app", value: appChallengeOk(app) ? app : "", ...cookie, maxAge: appChallengeOk(app) ? 600 : 0 });
   return response;
