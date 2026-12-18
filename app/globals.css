@@ -330,6 +330,7 @@ a { color: inherit; }
 .captions p { margin: 0; line-height: 1.55; }
 .caption-old { font-size: 22px; color: #5f656b; }
 .caption-mid { font-size: 24px; color: #868c92; }
+.caption-hint { font-size: 14px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
 .caption-now { font-size: 34px; line-height: 1.5; font-weight: 500; color: var(--ink); }
 .focus-controls { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; align-items: center; gap: 20px; }
 .round-button { width: 60px; height: 60px; border-radius: 50%; background: var(--surface); color: var(--ink); display: flex; align-items: center; justify-content: center; }

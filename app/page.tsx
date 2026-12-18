@@ -13,6 +13,7 @@ import { StatusPill, TodoPage } from "./todo-page";
 import { linkMeetingTodos, newTodo, todoFor, type Todo, type TodoStatus } from "../lib/todos";
 import { CalendarPage } from "./calendar-page";
 import { AskPanel } from "./ask-panel";
+import { ChunkTranscriber, isMobileBrowser, segmentsFromChunks, type ChunkText } from "../lib/mobile-transcribe";
 import { MEETING_TYPES, MEETING_TYPE_KEYS, meetingTypeOf, parseNames, type MeetingType } from "../lib/meeting-types";
 
 type ActionItem = { task: string; owner: string; dueDate: string };
@@ -106,6 +107,8 @@ const TOUR_KEY = "bom9-tour-done";
 const EMPTY_MEETINGS: SavedMeeting[] = [];
 const WAVE_BARS = [8, 14, 20, 12, 24, 18, 10, 22, 16, 24, 12, 18, 8, 6];
 const RAW_SUMMARY = "브라우저 실시간 음성 인식으로 생성된 회의 원문입니다.";
+const MOBILE_PENDING_TRANSCRIPT = "녹음을 글자로 바꾸는 중이에요…";
+const MOBILE_SUMMARY = "녹음 파일을 서버에서 글자로 바꾼 회의 원문입니다.";
 const EMPTY_SUMMARY = "음성 인식 결과를 받지 못해 원문 없이 저장된 회의 기록입니다.";
 const WEEKDAYS = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
 
@@ -433,11 +436,18 @@ function MeetingApp({ account }: { account: Account | null }) {
   const syncTitlesRef = useRef<() => void>(() => undefined);
   const saveRef = useRef<(transcript: string, recorded: File) => void>(() => undefined);
   const viewRef = useRef<View>("home");
+  const chunker = useRef<ChunkTranscriber | null>(null);
+  const serverTranscribe = useRef(false);
+  const transcriptsReady = useRef<Promise<ChunkText[]> | null>(null);
+  const wakeLock = useRef<WakeLockSentinel | null>(null);
+  const [mobileRecording, setMobileRecording] = useState(false);
 
   useEffect(() => () => {
     if (timer.current !== null) window.clearInterval(timer.current);
     if (recognitionRestartTimer.current !== null) window.clearTimeout(recognitionRestartTimer.current);
     recognition.current?.stop();
+    chunker.current?.cancel();
+    void wakeLock.current?.release().catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -684,11 +694,21 @@ function MeetingApp({ account }: { account: Account | null }) {
     setView("home");
   }
 
+  useEffect(() => {
+    if (!recording || !mobileRecording) return;
+    const again = () => {
+      if (document.visibilityState === "visible" && !wakeLock.current) void keepScreenOn();
+    };
+    document.addEventListener("visibilitychange", again);
+    return () => document.removeEventListener("visibilitychange", again);
+  }, [recording, mobileRecording]);
+
   function startTimer() {
     if (timer.current !== null) window.clearInterval(timer.current);
     timer.current = window.setInterval(() => {
       elapsedRef.current += 1;
       setElapsed(elapsedRef.current);
+      chunker.current?.tick(elapsedRef.current);
     }, 1000);
   }
 
@@ -705,6 +725,9 @@ function MeetingApp({ account }: { account: Account | null }) {
     setLiveNotes([]);
     setCaptions([]);
     setInterim("");
+    chunker.current?.cancel();
+    chunker.current = null;
+    transcriptsReady.current = null;
     if (recognitionRestartTimer.current !== null) window.clearTimeout(recognitionRestartTimer.current);
     recognitionRestartTimer.current = null;
   }
@@ -842,6 +865,12 @@ function MeetingApp({ account }: { account: Account | null }) {
   async function saveToNotion(transcript: string, recorded: File) {
     if (saveStarted.current) return;
     saveStarted.current = true;
+    const pieces = transcriptsReady.current;
+    transcriptsReady.current = null;
+    if (pieces) {
+      await saveMobileMeeting(transcript, recorded, pieces);
+      return;
+    }
     const normalized = transcript.trim();
     const transcriptForNotion = normalized || "음성 인식 결과를 받지 못했습니다. 녹음 파일은 기록을 만든 기기의 브라우저에서 내려받을 수 있습니다.";
     const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, currentMeetings());
@@ -876,6 +905,59 @@ function MeetingApp({ account }: { account: Account | null }) {
     const ok = await analyzeMeeting(saved);
     if (ok && viewRef.current === "home") openMeeting(saved.id);
   }
+  // Phones: the meeting is saved at once, then filled with the server's text from the recorded pieces.
+  async function saveMobileMeeting(transcript: string, recorded: File, pieces: Promise<ChunkText[]>) {
+    const live = transcript.trim();
+    const liveSegments = segmentsRef.current.length ? [...segmentsRef.current] : undefined;
+    const duration = elapsedRef.current;
+    const title = meetingTitle.trim() || suggestedMeetingTitle(meetingDate, currentMeetings());
+    const saved: SavedMeeting = {
+      title,
+      summary: MOBILE_SUMMARY,
+      decisions: [],
+      actionItems: [],
+      discussionPoints: [],
+      transcript: MOBILE_PENDING_TRANSCRIPT,
+      id: crypto.randomUUID(),
+      createdAt: meetingDateTime(meetingDate, meetingTime),
+      meetingDate,
+      meetingTime,
+      duration: elapsed,
+      audioSize: recorded.size,
+      notes: liveNotes,
+      vocabulary: vocabularyRef.current,
+      meetingType,
+      attendees: attendeesRef.current,
+      notionState: "analyzing",
+    };
+    persist([saved, ...currentMeetings()]);
+    if (recorded.size) void saveAudio(saved.id, recorded).catch(() => setNotice("녹음 파일을 이 브라우저에 보관하지 못했어요. 저장 공간을 확인해 주세요."));
+    const now = koreaDateParts();
+    titleWasEdited.current = false;
+    setMeetingDate(now.date);
+    setMeetingTime(now.time);
+    setMeetingTitle(suggestedMeetingTitle(now.date, currentMeetings()));
+    setNotice("녹음을 글자로 바꾸고 있어요. 이 화면을 닫지 말고 잠시만 기다려 주세요.");
+
+    const results = await pieces;
+    const text = results.map((piece) => piece.text).filter(Boolean).join(" ").trim();
+    const failed = results.filter((piece) => piece.failed).length;
+    const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
+    if (!text && !live) {
+      replaceMeeting({ ...latest, summary: EMPTY_SUMMARY, transcript: "녹음을 글자로 바꾸지 못했어요. 녹음 파일은 이 기기의 브라우저에서 내려받을 수 있어요.", notionState: "failed", notionDueAt: undefined });
+      setNotice("");
+      setError(failed ? "녹음을 글자로 바꾸지 못했어요. 인터넷 연결을 확인한 뒤 다시 녹음해 주세요." : "녹음에서 말소리를 찾지 못했어요.");
+      return;
+    }
+    const updated: SavedMeeting = text
+      ? { ...latest, transcript: text, segments: segmentsFromChunks(results, duration) }
+      : { ...latest, summary: RAW_SUMMARY, transcript: live, segments: liveSegments };
+    replaceMeeting(updated);
+    setNotice(failed ? `녹음 ${results.length}개 구간 중 ${failed}개를 글자로 바꾸지 못해, 나머지로 정리해요.` : "");
+    const ok = await analyzeMeeting(updated);
+    if (ok && viewRef.current === "home") openMeeting(saved.id);
+  }
+
   useEffect(() => {
     viewRef.current = view;
     saveRef.current = (transcript, recorded) => void saveToNotion(transcript, recorded);
@@ -1063,7 +1145,7 @@ function MeetingApp({ account }: { account: Account | null }) {
   function startRecognition() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
-      setError("실시간 음성 인식은 Chrome 또는 Edge에서 사용할 수 있습니다.");
+      if (!serverTranscribe.current) setError("실시간 음성 인식은 Chrome 또는 Edge에서 사용할 수 있습니다.");
       return false;
     }
 
@@ -1102,7 +1184,7 @@ function MeetingApp({ account }: { account: Account | null }) {
       if (reason === "not-allowed" || reason === "service-not-allowed") {
         shouldListen.current = false;
         clearRecognitionRestart();
-        setError("음성 인식 권한이 없습니다. 브라우저 설정에서 마이크 권한을 허용해 주세요.");
+        if (!serverTranscribe.current) setError("음성 인식 권한이 없습니다. 브라우저 설정에서 마이크 권한을 허용해 주세요.");
       }
     };
     instance.onend = () => {
@@ -1115,8 +1197,21 @@ function MeetingApp({ account }: { account: Account | null }) {
       return true;
     } catch {
       if (recognition.current === instance) recognition.current = null;
-      setError("음성 인식을 시작하지 못했습니다. Chrome 앱에서 마이크 권한과 인터넷 연결을 확인해 주세요.");
+      if (!serverTranscribe.current) setError("음성 인식을 시작하지 못했습니다. Chrome 앱에서 마이크 권한과 인터넷 연결을 확인해 주세요.");
       return false;
+    }
+  }
+
+  // A phone that dims and locks mid-meeting stops the microphone, so the screen stays on while recording.
+  async function keepScreenOn() {
+    try {
+      if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+      const lock = await navigator.wakeLock.request("screen");
+      // The browser drops the lock whenever the tab is hidden; coming back takes a new one.
+      lock.addEventListener("release", () => { if (wakeLock.current === lock) wakeLock.current = null; });
+      wakeLock.current = lock;
+    } catch {
+      wakeLock.current = null;
     }
   }
 
@@ -1134,11 +1229,17 @@ function MeetingApp({ account }: { account: Account | null }) {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      const mobile = isMobileBrowser();
+      serverTranscribe.current = mobile;
+      setMobileRecording(mobile);
       shouldListen.current = true;
+      // On a phone the live captions are only a preview, so recording goes on without them.
       if (!startRecognition()) {
         shouldListen.current = false;
-        stream.getTracks().forEach((track) => track.stop());
-        return;
+        if (!mobile) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
       }
       const recorder = new MediaRecorder(stream);
       chunks.current = [];
@@ -1154,6 +1255,11 @@ function MeetingApp({ account }: { account: Account | null }) {
       };
       recorder.start();
       mediaRecorder.current = recorder;
+      if (mobile) {
+        chunker.current = new ChunkTranscriber(stream, () => [...new Set([...vocabularyRef.current, ...attendeesRef.current])].join(", "));
+        chunker.current.start(0);
+        void keepScreenOn();
+      }
       elapsedRef.current = 0;
       setElapsed(0);
       setRecording(true);
@@ -1178,6 +1284,12 @@ function MeetingApp({ account }: { account: Account | null }) {
     clearRecognitionRestart();
     recognition.current?.stop();
     recognition.current = null;
+    if (chunker.current) {
+      transcriptsReady.current = chunker.current.finish();
+      chunker.current = null;
+    }
+    void wakeLock.current?.release().catch(() => undefined);
+    wakeLock.current = null;
     mediaRecorder.current?.stop();
     mediaRecorder.current = null;
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -1194,6 +1306,7 @@ function MeetingApp({ account }: { account: Account | null }) {
     if (!recorder) return;
     if (recorder.state === "recording") {
       recorder.pause();
+      chunker.current?.pause();
       shouldListen.current = false;
       clearRecognitionRestart();
       recognition.current?.stop();
@@ -1205,10 +1318,11 @@ function MeetingApp({ account }: { account: Account | null }) {
     }
     if (recorder.state === "paused") {
       recorder.resume();
+      chunker.current?.resume();
       shouldListen.current = true;
       if (!startRecognition()) {
         shouldListen.current = false;
-        setError("음성 인식을 다시 시작하지 못했습니다. Chrome 앱에서 다시 시도해 주세요.");
+        if (!serverTranscribe.current) setError("음성 인식을 다시 시작하지 못했습니다. Chrome 앱에서 다시 시도해 주세요.");
       }
       startTimer();
       setPaused(false);
@@ -1285,7 +1399,8 @@ function MeetingApp({ account }: { account: Account | null }) {
           <span className={`timer-chip${paused ? " is-paused" : ""}`}><span className="live-dot" />{formatDuration(elapsed)}</span>
         </header>
         <main className="captions" aria-live="polite">
-          {captionLines.length === 0 && <p className="caption-now">{paused ? "일시정지했어요." : "말씀을 기다리고 있어요."}</p>}
+          {mobileRecording && <p className="caption-hint">휴대폰에서는 자막이 미리보기예요. 녹음을 마치면 녹음 파일로 정확하게 다시 받아 적어요. 녹음 중에는 화면을 켜 두세요.</p>}
+          {captionLines.length === 0 && <p className="caption-now">{paused ? "일시정지했어요." : mobileRecording ? "녹음하고 있어요." : "말씀을 기다리고 있어요."}</p>}
           {captionLines.map((line, index) => <p key={`${captionLines.length}-${index}`} className={index === captionLines.length - 1 ? "caption-now" : index === captionLines.length - 2 ? "caption-mid" : "caption-old"}>{line}</p>)}
         </main>
         <div className="focus-controls">

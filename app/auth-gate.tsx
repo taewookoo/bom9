@@ -65,7 +65,7 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
         return;
       }
       configureStore(me.user.id);
-      setState({ kind: "ready", account: { ...me.user, analyzeLeft: me.analyzeLeft ?? null, analyzeLimit: me.analyzeLimit || 3 } });
+      setState({ kind: "ready", account: { ...me.user, analyzeLeft: me.analyzeLeft ?? null, analyzeLimit: me.analyzeLimit || 7 } });
     } catch {
       setState({ kind: "error", message: "서버에 연결하지 못했어요. 잠시 뒤 새로고침해 주세요." });
     }

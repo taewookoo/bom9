@@ -3,8 +3,8 @@ import { db, koreaDay } from "./db";
 import { currentUser, type User } from "./session";
 
 // Members get this many Claude summaries per Korea-time day; the owner is not limited.
-export const DAILY_LIMITS = { analyze: 3, ask: 20 } as const;
-export type UsageKind = keyof typeof DAILY_LIMITS | "invite" | "visit";
+export const DAILY_LIMITS = { analyze: 7, ask: 20 } as const;
+export type UsageKind = keyof typeof DAILY_LIMITS | "invite" | "visit" | "transcribe";
 
 type Need = "approved" | "owner";
 

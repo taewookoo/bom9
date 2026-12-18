@@ -150,7 +150,7 @@ export function MembersPanel({ open, onClose }: { open: boolean; onClose: () => 
           <ul className="members-list">
             {members.map((member) => {
               const via = used.find((invite) => invite.usedBy === member.id);
-              const limits = data?.limits || { analyze: 3, ask: 20 };
+              const limits = data?.limits || { analyze: 7, ask: 20 };
               const initial = (member.name || member.email).trim().slice(0, 1).toUpperCase();
               return <li key={member.id} className="member-card">
                 <div className="member-top">
