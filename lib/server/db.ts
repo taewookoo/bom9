@@ -43,7 +43,13 @@ const SCHEMA = [
 ];
 
 // SQLite has no ADD COLUMN IF NOT EXISTS, so a column that is already there is the expected failure.
-const COLUMNS = ["ALTER TABLE users ADD COLUMN last_seen_at TEXT"];
+const COLUMNS = [
+  "ALTER TABLE users ADD COLUMN last_seen_at TEXT",
+  // Access requests from people without a code: '' (none), 'requested', 'rejected'.
+  "ALTER TABLE users ADD COLUMN request_status TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE users ADD COLUMN request_note TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE users ADD COLUMN requested_at TEXT",
+];
 
 async function addColumns(target: Client) {
   for (const sql of COLUMNS) {

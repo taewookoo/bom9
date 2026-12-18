@@ -14,7 +14,7 @@ async function overview(issued?: string) {
   const client = await db();
   const today = koreaDay();
   const members = await client.execute({
-    sql: `SELECT u.id, u.email, u.name, u.picture, u.approved, u.created_at, u.last_seen_at,
+    sql: `SELECT u.id, u.email, u.name, u.picture, u.approved, u.created_at, u.last_seen_at, u.request_status, u.request_note, u.requested_at,
             (SELECT COUNT(*) FROM records r WHERE r.user_id = u.id AND r.kind = 'meetings') AS meetings,
             (SELECT COUNT(*) FROM records r WHERE r.user_id = u.id AND r.kind = 'todos') AS todos,
             ${count("analyze")} AS analyze_total, ${count("analyze", true)} AS analyze_today,
@@ -44,6 +44,9 @@ async function overview(issued?: string) {
       askToday: Number(row.ask_today),
       askTotal: Number(row.ask_total),
       visitDays: Number(row.visit_days),
+      requestStatus: String(row.request_status || ""),
+      requestNote: String(row.request_note || ""),
+      requestedAt: row.requested_at ? String(row.requested_at) : null,
     })),
   };
 }
@@ -51,6 +54,11 @@ async function overview(issued?: string) {
 export async function GET(request: Request) {
   const user = await requireUser(request, "owner");
   if (user instanceof NextResponse) return user;
+  // The badge polls this; it must stay one cheap count.
+  if (new URL(request.url).searchParams.has("summary")) {
+    const row = (await (await db()).execute({ sql: "SELECT COUNT(*) AS n FROM users WHERE approved = 0 AND request_status = 'requested'", args: [] })).rows[0];
+    return NextResponse.json({ pendingRequests: Number(row?.n || 0) });
+  }
   return NextResponse.json(await overview());
 }
 
@@ -60,8 +68,11 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as { action?: string; userId?: string; code?: string; label?: string } | null;
   if (body?.action === "issue") return NextResponse.json(await overview(await issueInvite(String(body.label || ""))));
   if (body?.action === "cancel" && body.code) await cancelInvite(body.code);
+  else if (body?.action === "reject" && body.userId && body.userId !== user.id) {
+    await (await db()).execute({ sql: "UPDATE users SET request_status = 'rejected' WHERE id = ? AND approved = 0", args: [body.userId] });
+  }
   else if ((body?.action === "revoke" || body?.action === "approve") && body.userId && body.userId !== user.id) {
-    await (await db()).execute({ sql: "UPDATE users SET approved = ? WHERE id = ?", args: [body.action === "approve" ? 1 : 0, body.userId] });
+    await (await db()).execute({ sql: "UPDATE users SET approved = ?, request_status = '' WHERE id = ?", args: [body.action === "approve" ? 1 : 0, body.userId] });
   } else return NextResponse.json({ error: "요청이 올바르지 않아요." }, { status: 400 });
   return NextResponse.json(await overview());
 }

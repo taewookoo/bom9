@@ -8,6 +8,9 @@ type Me = {
   user: { id: string; email: string; name: string; picture: string; approved: boolean; owner: boolean } | null;
   analyzeLeft?: number | null;
   analyzeLimit?: number;
+  requestStatus?: string;
+  requestNote?: string;
+  pendingRequests?: number;
   error?: string;
 };
 
@@ -16,7 +19,7 @@ type State =
   | { kind: "demo" }
   | { kind: "error"; message: string }
   | { kind: "signedOut"; message: string }
-  | { kind: "pending"; email: string }
+  | { kind: "pending"; email: string; request: string; note: string }
   | { kind: "ready"; account: Account };
 
 function Mark() {
@@ -40,6 +43,8 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
 
   async function check() {
     const params = new URLSearchParams(window.location.search);
@@ -62,11 +67,11 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
         return;
       }
       if (!me.user.approved) {
-        setState({ kind: "pending", email: me.user.email });
+        setState({ kind: "pending", email: me.user.email, request: me.requestStatus || "", note: me.requestNote || "" });
         return;
       }
       configureStore(me.user.id);
-      setState({ kind: "ready", account: { ...me.user, analyzeLeft: me.analyzeLeft ?? null, analyzeLimit: me.analyzeLimit || 7 } });
+      setState({ kind: "ready", account: { ...me.user, analyzeLeft: me.analyzeLeft ?? null, analyzeLimit: me.analyzeLimit || 7, pendingRequests: me.pendingRequests || 0 } });
     } catch {
       setState({ kind: "error", message: "서버에 연결하지 못했어요. 잠시 뒤 새로고침해 주세요." });
     }
@@ -95,6 +100,37 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
     }
   }
 
+  async function sendRequest(cancel = false) {
+    if (busy) return;
+    setBusy(true);
+    setCodeError("");
+    try {
+      const response = await fetch("/api/request", cancel ? { method: "DELETE" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) });
+      const result = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) {
+        setCodeError(result.error || "신청하지 못했어요.");
+        return;
+      }
+      setAsking(false);
+      await check();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // While a request waits, look again now and then so approval opens the app without a reload.
+  const waiting = state.kind === "pending" && state.request === "requested";
+  useEffect(() => {
+    if (!waiting) return;
+    const again = () => { if (document.visibilityState === "visible") void check(); };
+    const timer = window.setInterval(again, 30000);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [waiting]);
+
   if (state.kind === "demo") return <>
     <div className="demo-banner" role="region" aria-label="샘플 안내">
       <p><b>샘플로 둘러보는 중이에요.</b> <span>초대받았다면 로그인하고 바로 회의를 기록해 보세요.</span></p>
@@ -121,14 +157,42 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
           <p className="gate-note">초대받은 분만 쓸 수 있어요.<br />로그인한 뒤 받은 초대 코드를 입력해 주세요.</p>
           <button type="button" className="gate-link" onClick={() => { window.location.href = "/"; }}>로그인 없이 샘플 둘러보기</button>
         </>}
-        {state.kind === "pending" && <form className="gate-form" onSubmit={(event) => { event.preventDefault(); void submitCode(); }}>
-          <p className="gate-note"><b className="gate-email">{state.email}</b>로 로그인했어요.<br />받은 초대 코드를 입력하면 바로 쓸 수 있어요.</p>
-          <label htmlFor="invite-code" className="sr-only">초대 코드</label>
-          <input id="invite-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="예: ABCD-2345" autoComplete="off" autoCapitalize="characters" maxLength={20} />
+        {state.kind === "pending" && state.request === "requested" && <div className="gate-form">
+          <div className="gate-status is-waiting">
+            <b>사용 신청을 보냈어요</b>
+            <span>관리자가 승인하면 이 화면이 바로 열려요.</span>
+            {state.note && <q>{state.note}</q>}
+          </div>
+          <button type="button" className="gate-primary" disabled={busy} onClick={() => void check()}>승인됐는지 확인</button>
+          <form className="gate-inline" onSubmit={(event) => { event.preventDefault(); void submitCode(); }}>
+            <label htmlFor="invite-code" className="sr-only">초대 코드</label>
+            <input id="invite-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="초대 코드가 있다면 입력" autoComplete="off" autoCapitalize="characters" maxLength={20} />
+            <button type="submit" disabled={!code.trim() || busy}>가입</button>
+          </form>
           {codeError && <p className="gate-error" role="alert">{codeError}</p>}
-          <button type="submit" className="gate-primary" disabled={!code.trim() || busy}>{busy ? "확인하는 중" : "가입하기"}</button>
+          <div className="gate-links">
+            <button type="button" className="gate-link" disabled={busy} onClick={() => void sendRequest(true)}>신청 취소</button>
+            <button type="button" className="gate-link" onClick={() => void signOut()}>다른 계정으로 로그인</button>
+          </div>
+        </div>}
+        {state.kind === "pending" && state.request !== "requested" && <div className="gate-form">
+          <p className="gate-note"><b className="gate-email">{state.email}</b>로 로그인했어요.<br />받은 초대 코드를 입력하면 바로 쓸 수 있어요.</p>
+          {state.request === "rejected" && <div className="gate-status is-rejected"><b>사용 신청이 거절됐어요</b><span>관리자에게 문의하거나, 내용을 보완해 다시 신청할 수 있어요.</span></div>}
+          <form className="gate-form" onSubmit={(event) => { event.preventDefault(); void submitCode(); }}>
+            <label htmlFor="invite-code" className="sr-only">초대 코드</label>
+            <input id="invite-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="예: ABCD-2345" autoComplete="off" autoCapitalize="characters" maxLength={20} />
+            <button type="submit" className="gate-primary" disabled={!code.trim() || busy}>{busy && !asking ? "확인하는 중" : "가입하기"}</button>
+          </form>
+          {codeError && <p className="gate-error" role="alert">{codeError}</p>}
+          <div className="gate-divider"><span>코드가 없나요?</span></div>
+          {!asking && <button type="button" className="gate-secondary" onClick={() => setAsking(true)}>{state.request === "rejected" ? "다시 사용 신청하기" : "사용 신청하기"}</button>}
+          {asking && <form className="gate-form" onSubmit={(event) => { event.preventDefault(); void sendRequest(); }}>
+            <label htmlFor="request-note" className="sr-only">신청 내용</label>
+            <textarea id="request-note" value={note} onChange={(event) => setNote(event.target.value)} rows={3} maxLength={200} placeholder="이름, 소속, 쓰려는 목적을 적어 주세요. (선택)" />
+            <button type="submit" className="gate-secondary is-strong" disabled={busy}>{busy ? "보내는 중" : "관리자에게 신청 보내기"}</button>
+          </form>}
           <button type="button" className="gate-link" onClick={() => void signOut()}>다른 계정으로 로그인</button>
-        </form>}
+        </div>}
       </div>
     </div>
   );

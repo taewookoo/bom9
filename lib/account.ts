@@ -6,4 +6,5 @@ export type Account = {
   owner: boolean;
   analyzeLeft: number | null;
   analyzeLimit: number;
+  pendingRequests: number;
 };
