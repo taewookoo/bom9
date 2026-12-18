@@ -1428,7 +1428,7 @@ function MeetingApp({ account }: { account: Account | null }) {
         <button type="button" className="wordmark" onClick={() => setView("home")} aria-label="Pivot 홈"><PivotMark size={28} /><span>Pivot</span><span className="wordmark-sub">구심점</span></button>
         <nav className="tabs" aria-label="화면" data-tour="tabs">
           <button type="button" className={view !== "todo" && view !== "calendar" ? "is-on" : ""} aria-current={view !== "todo" && view !== "calendar" ? "page" : undefined} onClick={() => { setView("home"); setPanel(null); }}>회의록</button>
-          <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={() => openTodos()}>To-do 리스트{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
+          <button type="button" className={view === "todo" ? "is-on" : ""} aria-current={view === "todo" ? "page" : undefined} onClick={() => openTodos()}>To-do<small className="tab-extra"> 리스트</small>{todos.filter((todo) => todo.status !== "완료").length ? <span>{todos.filter((todo) => todo.status !== "완료").length}</span> : null}</button>
           <button type="button" className={view === "calendar" ? "is-on" : ""} aria-current={view === "calendar" ? "page" : undefined} onClick={() => { setView("calendar"); setPanel(null); setVocabularyOpen(false); }}>캘린더</button>
         </nav>
         <button type="button" className={`ask-toggle${askOpen ? " is-on" : ""}`} onClick={() => setAskOpen((open) => !open)} aria-expanded={askOpen} aria-label="AI 비서에게 물어보기">
