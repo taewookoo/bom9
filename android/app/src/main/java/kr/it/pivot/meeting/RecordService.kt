@@ -19,19 +19,19 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.KeyEvent
 
 /**
- * Keeps recording alive with the screen off and listens for the volume keys.
+ * Keeps recording alive with the screen off and listens for the volume-down key.
  *
  * Android hands volume keys pressed with the screen off only to whatever is playing media, so the
- * service plays silence while it runs. Each press is seen as a music-volume change, which is put
- * straight back, so the volume never drifts. Three presses in quick succession start or stop a
- * recording. A Bluetooth headset's play/pause button does the same through the media session.
+ * service plays near-silence while it runs. Each volume-down press shows up as a music-volume
+ * drop, which is put straight back. Presses are counted until a short pause, then:
+ * idle, 2 presses starts; recording, 1 press pauses or resumes and 3 presses stops.
+ * A Bluetooth headset's play/pause button starts and stops through the media session.
  */
 class RecordService : Service() {
     companion object {
@@ -39,18 +39,25 @@ class RecordService : Service() {
         private const val NOTE_ID = 7
         private const val ACTION_TOGGLE = "kr.it.pivot.meeting.TOGGLE"
         private const val ACTION_STANDBY_OFF = "kr.it.pivot.meeting.STANDBY_OFF"
-        private const val PRESSES = 3
-        private const val PRESS_WINDOW_MS = 1_500L
-        private const val COOLDOWN_MS = 2_000L
+        // A run of presses ends when no press follows within this long.
+        private const val PRESS_GAP_MS = 700L
+        private const val POLL_MS = 150L
 
         private var instance: RecordService? = null
 
         private fun prefs(context: Context) = context.getSharedPreferences("pivot", Context.MODE_PRIVATE)
-        fun standby(context: Context) = prefs(context).getBoolean("standby", false)
+        fun standby(context: Context) = prefs(context).getBoolean("standby", true)
         fun setStandby(context: Context, on: Boolean) {
             prefs(context).edit().putBoolean("standby", on).apply()
             refresh(context)
         }
+        /** Volume-down pressed while the app is on screen (the activity sees the key itself). */
+        fun volumeDown(): Boolean {
+            val service = instance ?: return false
+            service.press("화면")
+            return true
+        }
+
         fun prompt(context: Context) = prefs(context).getString("prompt", "") ?: ""
         fun setPrompt(context: Context, value: String) = prefs(context).edit().putString("prompt", value.take(600)).apply()
 
@@ -79,22 +86,36 @@ class RecordService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var base = -1
     private var restoreTo = -1
-    private val presses = ArrayDeque<Long>()
-    private var lastToggle = 0L
+    private var presses = 0
+    private var lastSeen = "아직 없음"
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val settle = Runnable { act() }
 
+    // The broadcast and a short poll both look at the music volume; whichever sees a change first
+    // puts it back, so the other finds nothing and a press is never counted twice.
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != AudioManager.STREAM_MUSIC) return
-            val value = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", audio.getStreamVolume(AudioManager.STREAM_MUSIC))
-            if (value == base) return
-            // Someone else is playing music: the keys are theirs to change its volume.
-            if (othersPlaying()) {
-                base = value
-                return
-            }
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, base, 0)
-            press()
+            if (intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == AudioManager.STREAM_MUSIC) checkVolume("알림")
         }
+    }
+    private val poll = object : Runnable {
+        override fun run() {
+            checkVolume("확인")
+            main.postDelayed(this, POLL_MS)
+        }
+    }
+
+    private fun checkVolume(source: String) {
+        val value = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (value == base) return
+        // Someone else is playing music, or the volume went up: the keys are the user's to change it.
+        if (value > base || othersPlaying()) {
+            base = value.coerceAtLeast(1)
+            if (value != base) audio.setStreamVolume(AudioManager.STREAM_MUSIC, base, 0)
+            return
+        }
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, base, 0)
+        press(source)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -154,21 +175,39 @@ class RecordService : Service() {
     }
 
     private fun toggle() {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastToggle < COOLDOWN_MS) return
-        lastToggle = now
         val started = RecorderEngine.toggle(prompt(this))
-        vibrate(if (started) longArrayOf(0, 350) else longArrayOf(0, 90, 120, 90))
+        vibrate(if (started) longArrayOf(0, 400) else longArrayOf(0, 80, 100, 80, 100, 80))
     }
 
-    private fun press() {
-        val now = SystemClock.elapsedRealtime()
-        presses.addLast(now)
-        while (presses.isNotEmpty() && now - presses.first() > PRESS_WINDOW_MS) presses.removeFirst()
-        if (presses.size >= PRESSES) {
-            presses.clear()
-            toggle()
+    fun press(source: String) {
+        presses += 1
+        lastSeen = "${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date())} · $source · ${presses}번"
+        main.removeCallbacks(settle)
+        main.postDelayed(settle, PRESS_GAP_MS)
+        update()
+    }
+
+    private fun act() {
+        val count = presses
+        presses = 0
+        if (!RecorderEngine.recording) {
+            if (count >= 2) {
+                if (RecorderEngine.start(prompt(this)) == "ok") vibrate(longArrayOf(0, 400))
+                else vibrate(longArrayOf(0, 60, 80, 60, 80, 60, 80, 60))
+            }
+        } else if (count >= 3) {
+            RecorderEngine.stop()
+            vibrate(longArrayOf(0, 80, 100, 80, 100, 80))
+        } else if (count == 1) {
+            if (RecorderEngine.isPaused) {
+                RecorderEngine.resume()
+                vibrate(longArrayOf(0, 80, 100, 80))
+            } else {
+                RecorderEngine.pause()
+                vibrate(longArrayOf(0, 120))
+            }
         }
+        update()
     }
 
     private fun othersPlaying() = audio.activePlaybackConfigurations.size > 1
@@ -186,6 +225,7 @@ class RecordService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(volumeReceiver, filter, RECEIVER_EXPORTED)
         else registerReceiver(volumeReceiver, filter)
         startSilence()
+        main.postDelayed(poll, POLL_MS)
         session = MediaSession(this, "Pivot").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
@@ -211,6 +251,8 @@ class RecordService : Service() {
     }
 
     private fun stopKeys() {
+        main.removeCallbacks(poll)
+        main.removeCallbacks(settle)
         try {
             unregisterReceiver(volumeReceiver)
         } catch (_: Exception) {
@@ -246,9 +288,10 @@ class RecordService : Service() {
         playing = true
         track.play()
         silenceThread = Thread {
-            val zeros = ShortArray(size / 2)
+            // One step of noise, far below hearing: some phones treat pure zeros as nothing playing.
+            val hush = ShortArray(size / 2) { if (it % 2 == 0) 1 else -1 }
             while (playing) {
-                if (track.write(zeros, 0, zeros.size) < 0) break
+                if (track.write(hush, 0, hush.size) < 0) break
             }
             try {
                 track.stop()
@@ -282,8 +325,9 @@ class RecordService : Service() {
         when {
             RecorderEngine.recording -> {
                 builder.setContentTitle(if (RecorderEngine.isPaused) "녹음 일시정지" else "녹음 중")
-                    .setContentText("볼륨 버튼을 빠르게 3번 누르면 녹음을 멈춰요.")
-                    .addAction(Notification.Action.Builder(null, "녹음 정지", action(ACTION_TOGGLE, 1)).build())
+                    .setContentText("볼륨 ↓ 1번 일시정지·재개, 3번 종료")
+                    .setStyle(Notification.BigTextStyle().bigText("볼륨 ↓ 1번 일시정지·재개, 3번 종료\n마지막 버튼 감지: $lastSeen"))
+                    .addAction(Notification.Action.Builder(null, "녹음 종료", action(ACTION_TOGGLE, 1)).build())
                 if (!RecorderEngine.isPaused) {
                     builder.setUsesChronometer(true).setShowWhen(true)
                         .setWhen(System.currentTimeMillis() - RecorderEngine.elapsedSeconds() * 1000L)
@@ -292,7 +336,8 @@ class RecordService : Service() {
             RecorderEngine.busy() && !standby(this) -> builder.setContentTitle("녹음을 글자로 바꾸는 중")
                 .setContentText("끝나면 앱에서 회의록을 정리해요.")
             else -> builder.setContentTitle("볼륨키 녹음 대기 중")
-                .setContentText("볼륨 버튼을 빠르게 3번 누르면 녹음을 시작해요.")
+                .setContentText("볼륨 ↓ 2번 누르면 녹음을 시작해요.")
+                .setStyle(Notification.BigTextStyle().bigText("볼륨 ↓ 2번 누르면 녹음을 시작해요.\n마지막 버튼 감지: $lastSeen\n소리 재생 상태: ${if (audio.isMusicActive) "켜짐" else "꺼짐"}"))
                 .addAction(Notification.Action.Builder(null, "녹음 시작", action(ACTION_TOGGLE, 1)).build())
                 .addAction(Notification.Action.Builder(null, "대기 끄기", action(ACTION_STANDBY_OFF, 2)).build())
         }

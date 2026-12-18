@@ -1530,7 +1530,7 @@ function MeetingApp({ account }: { account: Account | null }) {
         </header>
         <main className="captions" aria-live="polite">
           {mobileRecording && (nativeSession.current
-            ? <p className="caption-hint">화면을 꺼도 계속 녹음해요.<br />볼륨 버튼을 빠르게 3번 누르면 녹음을 멈춰요.</p>
+            ? <p className="caption-hint">화면을 꺼도 계속 녹음해요.<br />볼륨 줄이기 1번은 일시정지·재개, 3번은 녹음 종료예요.</p>
             : <p className="caption-hint">휴대폰에서는 자막이 미리보기예요. 녹음을 마치면 녹음 파일로 정확하게 다시 받아 적어요. 녹음 중에는 화면을 켜 두세요.</p>)}
           {captionLines.length === 0 && <p className="caption-now">{paused ? "일시정지했어요." : mobileRecording ? "녹음하고 있어요." : "말씀을 기다리고 있어요."}</p>}
           {captionLines.map((line, index) => <p key={`${captionLines.length}-${index}`} className={index === captionLines.length - 1 ? "caption-now" : index === captionLines.length - 2 ? "caption-mid" : "caption-old"}>{line}</p>)}
@@ -1796,7 +1796,7 @@ function MeetingApp({ account }: { account: Account | null }) {
         {standby !== null && <div className="pill-field pill-vocab pill-standby">
           <button type="button" onClick={() => setStandby(Boolean(nativeRecorder()?.setStandby(!standby)))} aria-pressed={standby}>
             <span>볼륨키 녹음</span>
-            <em className={standby ? "is-on" : ""}>{standby ? "켜짐 · 볼륨 3번" : "꺼짐"}</em>
+            <em className={standby ? "is-on" : ""}>{standby ? "켜짐 · 볼륨↓ 2번 시작" : "꺼짐"}</em>
           </button>
         </div>}
         <span className="record-wrap">

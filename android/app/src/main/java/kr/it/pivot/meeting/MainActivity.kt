@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.view.KeyEvent
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -108,6 +109,18 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    // On screen the activity gets the key before the volume changes; it counts the same way.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val listening = RecorderEngine.recording || RecordService.standby(this)
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && listening) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (!RecordService.volumeDown()) return super.dispatchKeyEvent(event)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     @Deprecated("Back on Android 12 and older")
     @Suppress("DEPRECATION")
     override fun onBackPressed() = back()
@@ -126,6 +139,12 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        RecordService.refresh(this)
+        notifyPage()
     }
 
     private fun micAllowed() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

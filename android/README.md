@@ -1,8 +1,10 @@
 # Pivot Android app
 
 The app shows https://meeting.pivot.it.kr in a WebView and records meetings itself, so recording
-keeps going with the screen off and can be started and stopped with the volume keys (three quick
-presses) or a Bluetooth headset's play/pause button. The page talks to it through
+keeps going with the screen off and is driven by the volume-down key: two presses start, then one
+press pauses or resumes and three presses stop. A Bluetooth headset's play/pause button starts and
+stops. The standby notification shows the last press it saw, which tells whether a phone delivers
+the key with the screen off. The page talks to it through
 `window.PivotNative` (`lib/native-recorder.ts`).
 
 ## Build
