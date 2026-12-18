@@ -28,6 +28,13 @@ async function transcribe(apiKey: string, audio: File, prompt: string): Promise<
     });
     const body = await response.json().catch(() => null) as { text?: string; error?: { message?: string; code?: string } } | null;
     if (response.ok) return { text: (body?.text || "").trim() };
+    console.error("transcribe failed", { model, status: response.status, code: body?.error?.code, type: (body?.error as { type?: string } | undefined)?.type, message: body?.error?.message });
+    // OpenAI answers 429 both for an empty balance and for a short burst limit; only the second is worth retrying.
+    if (body?.error?.code === "insufficient_quota" || (body?.error as { type?: string } | undefined)?.type === "insufficient_quota") {
+      return { error: "OpenAI 사용 크레딧이 부족해 음성을 글자로 바꾸지 못했어요. 관리자에게 알려 주세요.", status: 402 };
+    }
+    if (response.status === 401) return { error: "서버의 OpenAI API 키가 올바르지 않아요. 관리자에게 알려 주세요.", status: 502 };
+    if (response.status === 429) return { error: "음성 변환 요청이 몰렸어요. 잠시 후 다시 시도해요.", status: 503 };
     lastError = body?.error?.message || lastError;
     status = response.status;
     const unknownModel = (response.status === 400 || response.status === 404) && (body?.error?.code === "model_not_found" || /model/i.test(body?.error?.message || ""));

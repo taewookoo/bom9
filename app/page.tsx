@@ -968,9 +968,11 @@ function MeetingApp({ account }: { account: Account | null }) {
     const failed = results.filter((piece) => piece.failed).length;
     const latest = currentMeetings().find((item) => item.id === saved.id) || saved;
     if (!text && !live) {
-      replaceMeeting({ ...latest, summary: EMPTY_SUMMARY, transcript: "녹음을 글자로 바꾸지 못했어요. 녹음 파일은 이 기기의 브라우저에서 내려받을 수 있어요.", notionState: "failed", notionDueAt: undefined });
+      const why = results.find((piece) => piece.error)?.error;
+      replaceMeeting({ ...latest, summary: EMPTY_SUMMARY, transcript: `녹음을 글자로 바꾸지 못했어요.${why ? ` (${why})` : ""}`, notionState: "failed", notionDueAt: undefined });
       setNotice("");
-      setError(failed ? "녹음을 글자로 바꾸지 못했어요. 인터넷 연결을 확인한 뒤 다시 녹음해 주세요." : "녹음에서 말소리를 찾지 못했어요.");
+      const reason = results.find((piece) => piece.error)?.error;
+      setError(failed ? reason || "녹음을 글자로 바꾸지 못했어요. 인터넷 연결을 확인한 뒤 다시 녹음해 주세요." : "녹음에서 말소리를 찾지 못했어요.");
       return;
     }
     const updated: SavedMeeting = text

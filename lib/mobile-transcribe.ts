@@ -2,7 +2,7 @@
 // silence, and dies with the screen), so on mobile the audio itself is sent to the server in
 // short pieces while the meeting runs and the server's text becomes the transcript.
 
-export type ChunkText = { index: number; start: number; end: number; text: string; failed?: boolean };
+export type ChunkText = { index: number; start: number; end: number; text: string; failed?: boolean; error?: string };
 type Segment = { start: number; text: string };
 
 // Two minutes stays far below the ~4.5MB a Vercel function accepts even if a phone ignores the bitrate hint.
@@ -40,7 +40,7 @@ async function upload(blob: Blob, type: string, index: number, prompt: string): 
       const result = await response.json().catch(() => ({})) as { text?: string; error?: string };
       if (response.ok) return (result.text || "").trim();
       lastError = result.error || `HTTP ${response.status}`;
-      if ([400, 401, 403, 413, 429].includes(response.status)) break;
+      if ([400, 401, 402, 403, 413, 429].includes(response.status)) break;
     } catch (reason) {
       lastError = reason instanceof Error ? reason.message : "네트워크 오류";
     }
@@ -156,7 +156,7 @@ export class ChunkTranscriber {
       const type = recorder.mimeType || "audio/webm";
       const blob = new Blob(parts, { type });
       this.jobs.push(blob.size
-        ? upload(blob, type, index, this.prompt()).then((text) => ({ index, start, end, text }), () => ({ index, start, end, text: "", failed: true }))
+        ? upload(blob, type, index, this.prompt()).then((text) => ({ index, start, end, text }), (reason: unknown) => ({ index, start, end, text: "", failed: true, error: reason instanceof Error ? reason.message : undefined }))
         : Promise.resolve({ index, start, end, text: "" }));
     };
     recorder.start(1000);

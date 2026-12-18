@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
 object RecorderEngine {
     const val BASE = "https://meeting.pivot.it.kr"
     private const val CHUNK_MS = 120_000L
-    private val NO_RETRY = setOf(400, 401, 403, 413, 429)
+    private val NO_RETRY = setOf(400, 401, 402, 403, 413, 429)
 
     private val main = Handler(Looper.getMainLooper())
     private val uploads = Executors.newSingleThreadExecutor()
@@ -239,7 +239,7 @@ object RecorderEngine {
 
     private fun queueUpload(dir: File, index: Int, file: File, prompt: String) {
         uploads.execute {
-            val text = transcribe(file, index, prompt)
+            val (text, error) = transcribe(file, index, prompt)
             main.post {
                 val meta = readMeta(dir) ?: return@post
                 val chunks = meta.optJSONArray("chunks") ?: return@post
@@ -247,7 +247,7 @@ object RecorderEngine {
                     val chunk = chunks.getJSONObject(i)
                     if (chunk.optInt("index") != index) continue
                     chunk.put("pending", false)
-                    if (text == null) chunk.put("failed", true) else chunk.put("text", text)
+                    if (text == null) chunk.put("failed", true).put("error", error) else chunk.put("text", text)
                 }
                 writeMeta(dir, meta)
                 if (text != null) file.delete()
@@ -266,9 +266,11 @@ object RecorderEngine {
         changed()
     }
 
-    /** The piece's text, or null when it could not be turned into text. Runs on the upload thread. */
-    private fun transcribe(file: File, index: Int, prompt: String): String? {
-        val delays = longArrayOf(0, 2_000, 6_000, 15_000)
+    /** The piece's text, or null and the reason. Runs on the upload thread. */
+    private fun transcribe(file: File, index: Int, prompt: String): Pair<String?, String> {
+        // A busy server or a dropped connection is retried for about three minutes.
+        val delays = longArrayOf(0, 3_000, 10_000, 30_000, 60_000, 90_000)
+        var reason = "인터넷에 연결하지 못했어요."
         for (delay in delays) {
             if (delay > 0) Thread.sleep(delay)
             try {
@@ -295,13 +297,19 @@ object RecorderEngine {
                 val status = connection.responseCode
                 val body = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
                 connection.disconnect()
-                if (status in 200..299) return JSONObject(body).optString("text", "").trim()
-                if (status in NO_RETRY) return null
+                if (status in 200..299) return JSONObject(body).optString("text", "").trim() to ""
+                reason = try {
+                    JSONObject(body).optString("error").ifBlank { "서버 오류 ($status)" }
+                } catch (_: Exception) {
+                    "서버 오류 ($status)"
+                }
+                if (status == 401) reason = "로그인이 풀렸어요. 앱에서 다시 로그인해 주세요."
+                if (status in NO_RETRY) return null to reason
             } catch (_: Exception) {
                 // Network trouble: try again after the next delay.
             }
         }
-        return null
+        return null to reason
     }
 
     private fun lastEnd(chunks: JSONArray): Int =
