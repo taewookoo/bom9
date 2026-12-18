@@ -637,7 +637,7 @@ a { color: inherit; }
 @keyframes ask-ring { to { --ask-angle: 360deg; } }
 @keyframes ask-twinkle { 0%, 70%, 100% { transform: scale(1) rotate(0deg); opacity: 1; } 80% { transform: scale(1.22) rotate(18deg); opacity: 0.85; } 90% { transform: scale(0.94) rotate(0deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .ask-toggle::before, .ask-spark, .ask-sheen, .ai-orb.is-large::before { animation: none; }
+  .ask-toggle::before, .ask-spark, .ask-sheen { animation: none; }
   .ask-sheen { display: none; }
   .ask-toggle { transition: none; }
 }
@@ -660,33 +660,25 @@ a { color: inherit; }
   -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
 }
 .ask-head, .ask-thread, .ask-form { position: relative; }
-.ai-orb {
-  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
-  background: radial-gradient(circle at 30% 25%, #c4b5fd, transparent 55%), linear-gradient(135deg, #7c3aed, #4f46e5 50%, #06b6d4);
-  box-shadow: 0 0 14px rgba(124, 92, 255, 0.45);
+.assistant-mark {
+  flex: none; width: 34px; height: 34px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
+  background: linear-gradient(var(--surface-2), var(--surface-2)) padding-box, linear-gradient(135deg, #a78bfa, #6366f1 45%, #22d3ee) border-box;
+  border: 1.5px solid transparent; box-shadow: 0 0 12px rgba(124, 92, 255, 0.3);
 }
-.ai-orb svg { width: 58%; height: 58%; }
-.ai-orb.is-small { width: 32px; height: 32px; }
-.ai-orb.is-large { width: 72px; height: 72px; margin-bottom: 6px; box-shadow: 0 0 40px rgba(124, 92, 255, 0.5), 0 0 80px rgba(34, 211, 238, 0.18); }
-.ai-orb.is-large::before {
-  content: ""; position: absolute; inset: -6px; border-radius: 50%; z-index: -1;
-  background: conic-gradient(from var(--ask-angle), #a78bfa, #6366f1 25%, #22d3ee 50%, #3dd68c 70%, #a78bfa);
-  -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%); mask: radial-gradient(circle, transparent 62%, #000 64%);
-  animation: ask-ring 4s linear infinite; opacity: 0.85;
-}
+.assistant-mark svg { width: 17px; height: 22px; }
 .ask-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px 12px; }
 .ask-title { flex: 1; min-width: 0; }
 .ask-head h2 { margin: 0; font-size: 18px; font-weight: 700; }
 .ask-head p { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .ask-thread { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 8px 20px 16px; }
-.ask-empty { margin: auto 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 24px 0 8px; }
-.ask-empty h3 { margin: 6px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; background: linear-gradient(90deg, #fff, #c7d2fe 60%, #a5f3fc); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.ask-empty p { margin: 0 0 14px; max-width: 300px; font-size: 14px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
+.ask-empty { margin: auto 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 24px 0 8px; word-break: keep-all; }
+.ask-empty h3 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; background: linear-gradient(90deg, #fff, #c7d2fe 60%, #a5f3fc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ask-empty p { margin: 0 0 14px; font-size: 14px; line-height: 1.6; color: var(--muted); word-break: keep-all; text-wrap: balance; }
 .ask-suggestions { width: 100%; display: flex; flex-direction: column; gap: 8px; }
 .ask-suggestions button {
   display: flex; align-items: center; gap: 12px; text-align: left; min-height: 52px; padding: 10px 14px; border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.18); color: var(--ink); font-size: 15px;
+  background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.18); color: var(--ink); font-size: 15px; word-break: keep-all;
   transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
 }
 .ask-suggestions button:hover { background: rgba(124, 92, 255, 0.12); box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.5); }
