@@ -85,7 +85,7 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
       const response = await fetch("/api/invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) {
-        setCodeError(result.error || "승인하지 못했어요.");
+        setCodeError(result.error || "가입하지 못했어요.");
         return;
       }
       await check();
@@ -119,7 +119,7 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
           <label htmlFor="invite-code" className="sr-only">초대 코드</label>
           <input id="invite-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="예: ABCD-2345" autoComplete="off" autoCapitalize="characters" maxLength={20} />
           {codeError && <p className="gate-error" role="alert">{codeError}</p>}
-          <button type="submit" className="gate-primary" disabled={!code.trim() || busy}>{busy ? "확인하는 중" : "승인받기"}</button>
+          <button type="submit" className="gate-primary" disabled={!code.trim() || busy}>{busy ? "확인하는 중" : "가입하기"}</button>
           <button type="button" className="gate-link" onClick={() => void signOut()}>다른 계정으로 로그인</button>
         </form>}
       </div>

@@ -11,7 +11,7 @@ type Need = "approved" | "owner";
 export async function requireUser(request: Request, need: Need = "approved"): Promise<User | NextResponse> {
   const user = await currentUser(request).catch(() => null);
   if (!user) return NextResponse.json({ error: "로그인이 필요해요." }, { status: 401 });
-  if (!user.approved) return NextResponse.json({ error: "초대 코드로 승인받은 뒤 쓸 수 있어요." }, { status: 403 });
+  if (!user.approved) return NextResponse.json({ error: "초대 코드를 입력해 가입하면 쓸 수 있어요." }, { status: 403 });
   if (need === "owner" && !user.owner) return NextResponse.json({ error: "관리자만 쓸 수 있는 기능이에요." }, { status: 403 });
   return user;
 }

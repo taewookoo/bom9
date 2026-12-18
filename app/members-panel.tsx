@@ -161,13 +161,13 @@ export function MembersPanel({ open, onClose }: { open: boolean; onClose: () => 
                       : initial}
                   </span>
                   <div className="member-who">
-                    <b>{member.name || member.email}{member.owner ? <em className="member-badge is-owner">관리자</em> : !member.approved ? <em className="member-badge is-pending">승인 대기</em> : null}</b>
+                    <b>{member.name || member.email}{member.owner ? <em className="member-badge is-owner">관리자</em> : !member.approved ? <em className="member-badge is-pending">코드 입력 전</em> : null}</b>
                     <span>{member.email}</span>
                   </div>
                   {!member.owner && <button type="button" className={`text-button${member.approved ? " is-danger" : " is-accent"}`} disabled={busy} onClick={() => {
-                    if (member.approved && !window.confirm(`${member.name || member.email}님의 승인을 취소할까요? 다시 쓰려면 새 코드가 필요해요.`)) return;
+                    if (member.approved && !window.confirm(`${member.name || member.email}님의 이용을 중지할까요? 다시 쓰려면 새 코드가 필요해요.`)) return;
                     void call({ action: member.approved ? "revoke" : "approve", userId: member.id });
-                  }}>{member.approved ? "승인 취소" : "승인"}</button>}
+                  }}>{member.approved ? "이용 중지" : "코드 없이 가입"}</button>}
                 </div>
                 <dl className="member-stats">
                   <div><dt>회의록</dt><dd>{member.meetings}<small>개</small></dd></div>
