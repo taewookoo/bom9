@@ -62,8 +62,8 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
         return;
       }
       if (!me.user) {
-        // Visitors land on the sample app; the sign-in card only returns to explain a failed login.
-        setState(loginError ? { kind: "signedOut", message: loginError } : { kind: "demo" });
+        // Visitors get the sign-in card; the sample app is one tap away from it (/?demo=1).
+        setState({ kind: "signedOut", message: loginError });
         return;
       }
       if (!me.user.approved) {
@@ -155,7 +155,7 @@ export function AuthGate({ render }: { render: (account: Account | null) => Reac
             Google로 계속하기
           </a>
           <p className="gate-note">초대받은 분만 쓸 수 있어요.<br />로그인한 뒤 받은 초대 코드를 입력해 주세요.</p>
-          <button type="button" className="gate-link" onClick={() => { window.location.href = "/"; }}>로그인 없이 샘플 둘러보기</button>
+          <button type="button" className="gate-link" onClick={() => { window.location.href = "/?demo=1"; }}>로그인 없이 샘플 둘러보기</button>
         </>}
         {state.kind === "pending" && state.request === "requested" && <div className="gate-form">
           <div className="gate-status is-waiting">
